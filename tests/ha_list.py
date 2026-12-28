@@ -16,6 +16,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import translation
 from homeassistant.util.file import WriteError
 
+VOUCHERS_URL = "https://www.citygross.se/mina-sidor/rabattkuponger"
 ROW = "⬜ 2 st , Tvål (A2)"
 TEXT = f"City Gross lista\n{ROW}\n{ROW}\n✅ 1 st , Te (A3)"
 ANDROID_SHARE = "\n ⬜ 1 st , Havregryn (100132321_ST)\n ✅ 1 st , Banan (Banan)"
@@ -43,6 +44,7 @@ async def run(path: str) -> None:
     async def preview(text=TEXT, checked=False, *, compare=False):
         form = await options.async_init(entry.entry_id)
         assert form["step_id"] == "init", form
+        assert form["description_placeholders"]["vouchers_url"] == VOUCHERS_URL
         return await options.async_configure(
             form["flow_id"],
             {"text": text, "include_completed": checked, "compare_only": compare},
@@ -116,9 +118,11 @@ async def run(path: str) -> None:
                     "{skipped}"
                     in labels["component.citygross.options.step.confirm.description"]
                 )
+                description = labels[
+                    "component.citygross.options.step.init.description"
+                ]
                 assert (
-                    "https://www.citygross.se/mina-sidor/rabattkuponger"
-                    in labels["component.citygross.options.step.init.description"]
+                    "]({vouchers_url})" in description and "https://" not in description
                 )
                 assert (
                     "{suggestions}"
@@ -134,6 +138,7 @@ async def run(path: str) -> None:
             bad = await preview(TEXT + "\nhttps://example.org/private")
             assert bad["errors"] == {"text": "invalid_row"}
             assert bad["description_placeholders"]["line"] == "5"
+            assert bad["description_placeholders"]["vouchers_url"] == VOUCHERS_URL
             assert "example.org" not in repr(bad)
             options.async_abort(bad["flow_id"])
             # Play Store 7.6.35, dedicated test list. No customer data.

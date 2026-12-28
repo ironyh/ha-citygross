@@ -72,7 +72,7 @@
     "step": {
       "init": {
         "title": "Compare or import a shopping list",
-        "description": "Paste City Gross text with ⬜ or ✅ for {store}. Do not paste links or account details. Comparing saves nothing. Importing requires confirmation and saves a local copy without syncing.\n\n[View vouchers at City Gross](https://www.citygross.se/mina-sidor/rabattkuponger). Sign in only at City Gross. The comparison uses public online offers, including general PRIO prices. The experimental City Gross sidebar panel reads an open app view using a dedicated Android emulator.",
+        "description": "Paste City Gross text with ⬜ or ✅ for {store}. Do not paste links or account details. Comparing saves nothing. Importing requires confirmation and saves a local copy without syncing.\n\n[View vouchers at City Gross]({vouchers_url}). Sign in only at City Gross. The comparison uses public online offers, including general PRIO prices. The experimental City Gross sidebar panel reads an open app view using a dedicated Android emulator.",
         "data": {
           "text": "Shared text",
           "include_completed": "Include checked items when importing",

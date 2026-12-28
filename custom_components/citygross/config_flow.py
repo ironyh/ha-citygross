@@ -155,7 +155,10 @@ class ImportFlow(OptionsFlow):
         if self.config_entry.state != ConfigEntryState.LOADED:
             return self.async_abort(reason="unavailable")
         errors = {}
-        placeholders = {"store": _plain(self.config_entry.title)}
+        placeholders = {
+            "store": _plain(self.config_entry.title),
+            "vouchers_url": "https://www.citygross.se/mina-sidor/rabattkuponger",
+        }
         if user_input is not None:
             try:
                 rows = parse_share(user_input["text"])

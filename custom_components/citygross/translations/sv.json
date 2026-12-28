@@ -72,7 +72,7 @@
     "step": {
       "init": {
         "title": "Jämför eller importera inköpslista",
-        "description": "Klistra in delad City Gross-text med ⬜ eller ✅ för {store}. Ange inga länkar eller kontouppgifter. En jämförelse sparar inget. Import kräver bekräftelse och skapar en lokal kopia utan synk.\n\n[Visa rabattkuponger hos City Gross](https://www.citygross.se/mina-sidor/rabattkuponger). Logga bara in hos City Gross. Jämförelsen använder offentliga webbpriser, inklusive allmänna PRIO-priser. Du kan prova att läsa en öppen appvy i sidomenyn City Gross. Det kräver en separat Android-emulator.",
+        "description": "Klistra in delad City Gross-text med ⬜ eller ✅ för {store}. Ange inga länkar eller kontouppgifter. En jämförelse sparar inget. Import kräver bekräftelse och skapar en lokal kopia utan synk.\n\n[Visa rabattkuponger hos City Gross]({vouchers_url}). Logga bara in hos City Gross. Jämförelsen använder offentliga webbpriser, inklusive allmänna PRIO-priser. Du kan prova att läsa en öppen appvy i sidomenyn City Gross. Det kräver en separat Android-emulator.",
         "data": {
           "text": "Delad text",
           "include_completed": "Ta med avbockade varor vid import",
