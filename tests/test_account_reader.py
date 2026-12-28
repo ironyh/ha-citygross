@@ -1,0 +1,539 @@
+"""Exercise the companion against generated accessibility trees only."""
+
+import sys
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import Mock, patch
+from xml.etree import ElementTree as ET
+
+READER = Path(__file__).parents[1] / "custom_components/citygross/reader"
+with patch.object(sys, "path", [str(READER), *sys.path]):
+    import citygross_reader as reader
+
+TODAY = date(2026, 12, 27)
+APP = "se.radx.citygross"
+
+
+def node(text="", *children, role="TextView", **props):
+    attrs = {
+        "class": "android.widget." + role,
+        "package": APP,
+        "text": text,
+        "bounds": "[10,15][380,190]",
+        **props,
+    }
+    element = ET.Element("node", attrs)
+    element.extend(children)
+    return element
+
+
+def tree(*children):
+    root = ET.Element("hierarchy", {"rotation": "0"})
+    root.append(node("", *children, role="FrameLayout"))
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def coupon(
+    title="20 % på ägg", period="Giltig till 2026-12-27", description="Gäller ett köp"
+):
+    return node(
+        "",
+        node("", node(title), node(description), node(period), role="FrameLayout"),
+        node("", node("Personlig kod"), node("PRIVAT-768283"), role="FrameLayout"),
+        role="FrameLayout",
+    )
+
+
+def prio(*cards):
+    return tree(
+        node("Mitt Prio"),
+        node("Testkund"),
+        node("Antal köp i perioden"),
+        node("Personliga rabatter"),
+        *cards,
+        node("Sparat med PRIO"),
+    )
+
+
+def home(*content):
+    """Signed-in store header and navigation observed on Android 15."""
+    return tree(
+        node(
+            "",
+            node(
+                "",
+                node("Hej Exempel"),
+                node("Testbutiken"),
+                node("Öppet idag"),
+                node("Butiksinformation"),
+                *content,
+                role="ViewGroup",
+            ),
+            role="ScrollView",
+        ),
+        node("Startsida"),
+        node("Erbjudanden"),
+        node("Inköpslistor"),
+        node("Butiker"),
+        node("Mina sidor"),
+    )
+
+
+def product(name):
+    return node(
+        "", node(name), node("1"), node("st"), role="FrameLayout", clickable="true"
+    )
+
+
+def play_product(name, subtitle=""):
+    """Recreate the relevant Play 7.6.35 labels with synthetic data only."""
+    amount = node(
+        "",
+        node("1"),
+        node("st"),
+        node("", role="ImageView"),
+        role="ViewGroup",
+        clickable="true",
+        **{"content-desc": "1, st"},
+    )
+    return node(
+        "",
+        node("", role="ImageView"),
+        node(name),
+        node(subtitle),
+        amount,
+        node("", role="ImageView"),
+        role="ViewGroup",
+        clickable="true",
+        **{"content-desc": name},
+    )
+
+
+def item(name, checked, quantity="1", unit="st"):
+    return {"name": name, "quantity": quantity, "unit": unit, "checked": checked}
+
+
+def shopping(*rows, name="Helgen"):
+    return tree(
+        node(name),
+        node("", *rows, role="ScrollView", scrollable="true"),
+        node("Lägg till produkt", role="Button"),
+    )
+
+
+class VisibleAppTests(unittest.TestCase):
+    def read(self, raw):
+        return reader.read_view(raw, TODAY)
+
+    def test_scoped_offers_only(self):
+        raw = prio(
+            coupon("Gammalt", "Giltig till 2026-12-26"),
+            coupon("Förbrukat", "Använd 2026-12-20"),
+            coupon(),
+        )
+        self.assertEqual(
+            self.read(raw),
+            {
+                "state": "offers",
+                "offers": [
+                    {
+                        "title": "20 % på ägg",
+                        "description": "Gäller ett köp",
+                        "expires": "2026-12-27",
+                    }
+                ],
+            },
+        )
+        self.assertNotIn("PRIVAT", repr(self.read(raw)))
+
+    def test_welcome_section_excludes_public_prices_and_unused_footer_data(self):
+        source = tree(
+            node("Personliga rabatter"),
+            coupon("Personligt kaffe"),
+            node("Veckans bästa"),
+            coupon("Vanligt medlemspris"),
+        )
+        self.assertEqual(
+            [c["title"] for c in self.read(source)["offers"]], ["Personligt kaffe"]
+        )
+        with self.assertRaises(reader.Unavailable):
+            self.read(
+                tree(node("Personliga rabatter"), node("Veckans bästa"), coupon())
+            )
+
+    def test_signed_in_store_and_weekly_heading_only_describe_the_visible_gap(self):
+        source = home(node("Veckans bästa"), node("Allmänt medlemspris"))
+        self.assertEqual(self.read(source), {"state": "no_visible_offers"})
+        for invalid in (
+            source.replace(b"Hej Exempel", b"Logga in eller bli medlem"),
+            source.replace(b"Mina sidor", b"Another tab"),
+            home(node("Personliga rabatter"), node("Veckans bästa")),
+            home(node("Personlig kod"), node("Veckans bästa")),
+            home(node("Giltig till 2026-12-29"), node("Veckans bästa")),
+            home(node("Något gick fel"), node("Veckans bästa")),
+            home(node("Laddar"), node("Veckans bästa")),
+            home(node("Sommartips")),
+        ):
+            with self.assertRaises(reader.Unavailable):
+                self.read(invalid)
+
+    def test_home_coupon_can_precede_or_replace_weekly_heading(self):
+        self.assertEqual(
+            self.read(home(node("Personliga rabatter"), coupon())),
+            self.read(prio(coupon())),
+        )
+
+    def test_home_card_with_image_and_separate_footer_at_expiry(self):
+        # Model the information column and image above the code footer.
+        # This is generated test data, not a capture of an active card.
+        card = coupon("15 % på gröt", description="Högst ett köp")
+        card[0] = node("", card[0], node("", role="ImageView"), role="ViewGroup")
+        source = home(
+            node("Personliga rabatter"),
+            node(
+                "",
+                coupon("Redan använd", period="Använd 2026-12-26"),
+                card,
+                role="ViewGroup",
+            ),
+            node("Veckans bästa"),
+            coupon("Veckopris", period="Giltig till 2027-01-03"),
+        )
+        self.assertEqual(
+            self.read(source),
+            {
+                "state": "offers",
+                "offers": [
+                    {
+                        "title": "15 % på gröt",
+                        "description": "Högst ett köp",
+                        "expires": "2026-12-27",
+                    }
+                ],
+            },
+        )
+        with self.assertRaises(reader.Unavailable):
+            reader.read_view(source, date(2026, 12, 28))
+
+    def test_do_not_export_unknown_code_or_forged_card_structure(self):
+        for bad in (
+            coupon(description="Inlösen via koden 9999"),
+            coupon(title="Verifieringskod ABC"),
+            coupon(description="3 4 5 6 7"),
+            coupon(description="VoucherNbr"),
+        ):
+            with self.assertRaises(reader.Unavailable):
+                self.read(prio(bad))
+        forged = coupon()
+        forged[0][0].tag = "foreign"
+        with self.assertRaises(reader.Unavailable):
+            self.read(prio(forged))
+
+    def test_require_the_cards_own_footer_and_status(self):
+        wrapper = node(
+            "",
+            node("", node("Annan rubrik"), node("Giltig till 2026-12-29")),
+            coupon(),
+        )
+        self.assertEqual(self.read(prio(wrapper)), self.read(prio(coupon())))
+        extra = coupon()
+        extra.insert(1, node("Använd 2026-12-26"))
+        with self.assertRaises(reader.Unavailable):
+            self.read(prio(extra))
+        with self.assertRaises(reader.Unavailable):
+            self.read(prio(coupon(description="Använd 2026-12-25")))
+        invalid = coupon()
+        invalid[1].append(node("Extra kodfält"))
+        with self.assertRaises(reader.Unavailable):
+            self.read(prio(invalid))
+
+    def test_merged_accessibility_fields_and_duplicate_appearance(self):
+        row = node(
+            "",
+            role="Button",
+            clickable="true",
+            **{"content-desc": "Ägg, Inomhus, 1, st"},
+        )
+        self.assertEqual(
+            self.read(shopping(node("Övrigt"), row))["items"],
+            [item("Ägg, Inomhus", False)],
+        )
+        with self.assertRaises(reader.Unavailable):
+            self.read(
+                shopping(
+                    node("Övrigt"),
+                    product("Te"),
+                    node("Handlat"),
+                    product("Ägg"),
+                    node("Frukt"),
+                    product("Äpple"),
+                )
+            )
+
+    def test_no_proven_offer_means_unknown(self):
+        for raw in [
+            prio(),
+            prio(coupon(period="Giltig till 2026-11-31")),
+            prio(coupon(period="Använd 2026-12-27")),
+            prio(coupon(period="Giltig till 2026-12-26")),
+            prio(coupon(period="2026-12-29")),
+            prio(coupon(title="Personlig kod 12345")),
+            prio(coupon(description="https://example.test/privat")),
+            prio(coupon(description="Min kod: ABCDEF")),
+            prio(coupon(title="0123456789")),
+            prio(coupon(title="X\u202eY")),
+            prio(coupon(), node("Logga in")),
+            prio(coupon(), node("", password="true")),
+            tree(node("PRIO-priser"), coupon()),
+            tree(
+                node("Mitt Prio"),
+                node("Personliga rabatter"),
+                node("Giltig till 2026-12-29"),
+            ),
+            prio(coupon()).replace(APP.encode(), b"other.application"),
+            prio(coupon()).replace(
+                b'package="se.radx.citygross"', b'package="untrusted"', 1
+            ),
+            prio(coupon()).replace(b"<hierarchy", b"<!DOCTYPE test><hierarchy"),
+            b"<hierarchy/>",
+            b"",
+            b"<hierarchy>" + b"x" * 1_200_000,
+        ]:
+            with self.subTest(length=len(raw)), self.assertRaises(reader.Unavailable):
+                self.read(raw)
+
+    def test_actual_visible_rows_preserve_duplicates_and_checked_section(self):
+        source = shopping(
+            node("Skafferi"),
+            product("Havregryn"),
+            product("Havregryn"),
+            node("Handlat"),
+            product("Banan"),
+        )
+        self.assertEqual(
+            self.read(source),
+            {
+                "state": "list",
+                "title": "Helgen",
+                "items": [
+                    item("Havregryn", False),
+                    item("Havregryn", False),
+                    item("Banan", True),
+                ],
+            },
+        )
+
+    def test_no_header_no_claim_of_open_state(self):
+        result = self.read(shopping(product("Ägg")))
+        self.assertEqual(result["items"], [item("Ägg", None)])
+
+    def test_play_viewgroup_labels_do_not_duplicate_rendered_text(self):
+        title = node(
+            "",
+            node("Provet"),
+            role="ViewGroup",
+            clickable="true",
+            **{"content-desc": "Provet"},
+        )
+        scroll = node(
+            "",
+            node(
+                "",
+                node("Övrigt"),
+                play_product("Testpäron"),
+                node("Handlat"),
+                play_product("Testäpple"),
+                role="ViewGroup",
+            ),
+            role="ScrollView",
+        )
+        add = node(
+            "",
+            node("Lägg till produkt"),
+            role="ViewGroup",
+            clickable="true",
+            **{"content-desc": "Lägg till produkt"},
+        )
+        result = self.read(tree(title, scroll, add, node("Inköpslistor")))
+        self.assertEqual(
+            result,
+            {
+                "state": "list",
+                "title": "Provet",
+                "items": [item("Testpäron", False), item("Testäpple", True)],
+            },
+        )
+        # Two real headings must still fail, even if they have the same title.
+        with self.assertRaises(reader.Unavailable):
+            self.read(tree(title, node("Provet"), scroll, add))
+        product_with_details = play_product("Mjölk", "Laktosfri")
+        self.assertEqual(
+            self.read(shopping(node("Övrigt"), product_with_details))["items"],
+            [item("Mjölk, Laktosfri", False)],
+        )
+
+    def test_merged_and_split_rows_keep_qualifiers_amounts_and_unknown_status(self):
+        rows = shopping(
+            node("Visar ett urval"),
+            node("Mjölk, laktosfri, 1, st", clickable="true"),
+            node("Mejeri"),
+            node(
+                "",
+                node("Mjölk"),
+                node("3 %, lokal"),
+                node("1.5"),
+                node("liter"),
+                role="Button",
+                clickable="true",
+            ),
+            node("Handlat"),
+            node("Kaffe, 3, msk", clickable="true"),
+        )
+        self.assertEqual(
+            self.read(rows)["items"],
+            [
+                item("Mjölk, laktosfri", None),
+                item("Mjölk, 3 %, lokal", False, "1,5", "liter"),
+                item("Kaffe", True, "3", "msk"),
+            ],
+        )
+        for label in ("Ägg, okänd, 1, www.test.se", "Te, privat@exempel.se, 1, st"):
+            with self.assertRaises(reader.Unavailable):
+                self.read(shopping(node(label, clickable="true")))
+
+    def test_unknown_screen_and_private_label_fail_closed(self):
+        for raw in [
+            shopping(),
+            shopping(node("Frukt")),
+            shopping(product("Personlig kod")),
+            shopping(product("https://example.com")),
+            shopping(product("Banan"), name="Användare@example.com"),
+            shopping(product("Ägg"), node("", role="EditText")),
+            shopping(product("Ägg"), node("Personliga rabatter")),
+            shopping(*[product("Ägg") for _ in range(201)]),
+            tree(node("Inköpslistor"), product("Banan")),
+            shopping(product("Ägg")).replace(b"se.radx.citygross", b"com.example"),
+        ]:
+            with self.subTest(length=len(raw)), self.assertRaises(reader.Unavailable):
+                self.read(raw)
+
+    def test_android_shell_success_suffix_and_unsupported_ui(self):
+        for suffix in (
+            b"\nUI hierarchy dumped to: /dev/tty\n",
+            b"UI hierchary dumped to: /dev/tty\n",  # Android 15, SDK Play image
+        ):
+            self.assertEqual(self.read(prio(coupon()) + suffix)["state"], "offers")
+        for raw in [
+            prio(coupon()) + b"UNEXPECTED",
+            prio(coupon()).replace(b"Testkund", b"Logga in"),
+        ]:
+            with self.assertRaises(reader.Unavailable):
+                self.read(raw)
+
+
+class DesktopScopeTests(unittest.TestCase):
+    def test_confirm_foreground_before_and_after_each_read(self):
+        requests = []
+        focused = [b"foreground", b"foreground"]
+
+        def run(*args):
+            requests.append(args)
+            if args[0] == "devices":
+                return b"emulator-5530 device\nphysical device"
+            self.assertEqual(args[:2], ("-s", "emulator-5530"))
+            if args[2:] == ("emu", "avd", "name"):
+                return b"CG_Trial\r\r\nOK\r\r\n"
+            if "getprop" in args:
+                return b"1"
+            if "packages" in args:
+                return b"package:se.radx.citygross  installer=com.android.vending"
+            if args[2:] == ("shell", reader.FOCUS):
+                return focused.pop(0)
+            self.assertEqual(args[2:], ("exec-out", "uiautomator", "dump", "/dev/tty"))
+            return (
+                shopping(node("Frukt"), product("Apelsin"))
+                + b"UI hierchary dumped to: /dev/tty\n"
+            )
+
+        self.assertEqual(
+            reader.capture(run, "CG_Trial")["items"],
+            [item("Apelsin", False)],
+        )
+        self.assertEqual(len(requests), 7)
+        focused.extend([b"foreground", b""])
+        with self.assertRaises(reader.Unavailable):
+            reader.capture(run, "CG_Trial")
+        self.assertFalse(focused)
+
+    def test_emulator_only_even_when_other_devices_exist(self):
+        for devices in [
+            b"List of devices attached\nphysical device model:guest",
+            b"emulator-5500 offline",
+            b"emulator-5500 device\nemulator-5512 device",
+            b"emulator-5500 device\nemulator-5580 unauthorized",
+            b"emulator-12345abcd device",
+        ]:
+            with self.subTest(devices=devices), self.assertRaises(reader.Unavailable):
+                reader.only_emulator(devices)
+        self.assertEqual(
+            reader.only_emulator(
+                b"List of devices attached\nphysical device\nemulator-5500 device transport_id:5\n"
+            ),
+            "emulator-5500",
+        )
+
+    def test_timeout_and_revocation_stop_before_foreground_capture(self):
+        # Five preparatory checks succeed. The sixth call would read the screen.
+        replies = [
+            b"emulator-5530 device",
+            b"CG_Trial\nOK",
+            b"1",
+            b"package:se.radx.citygross installer=com.android.vending",
+            b"foreground",
+        ]
+        for revoked in (False, True):
+            clock = [0, 0, 1, 2, 4, 5, 6 if revoked else 12.1]
+            active = Mock(side_effect=[True] * 5 + [False])
+            with (
+                patch.object(reader, "monotonic", side_effect=clock),
+                patch.object(
+                    reader.subprocess,
+                    "run",
+                    side_effect=[Mock(stdout=r) for r in replies],
+                ) as run,
+                self.assertRaises(reader.Unavailable),
+            ):
+                reader.read_emulator(Path("adb"), "CG_Trial", active)
+            self.assertEqual(run.call_count, 5)
+            self.assertEqual(run.call_args.kwargs["timeout"], 7)
+            self.assertFalse(
+                any("uiautomator" in call.args[0] for call in run.call_args_list)
+            )
+
+    def test_wrong_device_or_foreground_never_reads_ui(self):
+        for denied in ("name", "qemu", "installer", "focus"):
+            calls = []
+
+            def run(*args, denied=denied, calls=calls):
+                calls.append(args)
+                if args[0] == "devices":
+                    return b"emulator-5530 device"
+                self.assertEqual(args[:2], ("-s", "emulator-5530"))
+                if args[2:] == ("emu", "avd", "name"):
+                    return b"other\nOK" if denied == "name" else b"CG_Trial\nOK"
+                if "getprop" in args:
+                    return b"0" if denied == "qemu" else b"1"
+                if "packages" in args:
+                    return (
+                        b"unknown"
+                        if denied == "installer"
+                        else b"package:se.radx.citygross installer=com.android.vending"
+                    )
+                if "uiautomator" in args:
+                    self.fail("Read a non-authorized view")
+                return b""
+
+            with self.subTest(denied=denied), self.assertRaises(reader.Unavailable):
+                reader.capture(run, "CG_Trial")
+            self.assertTrue(calls)

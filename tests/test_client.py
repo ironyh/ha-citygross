@@ -1,0 +1,286 @@
+"""Offline tests for public store data and offer boundaries."""
+
+import json
+import unittest
+from datetime import datetime
+from unittest.mock import patch
+
+from custom_components.citygross import client
+
+
+class Reply:
+    content_type = "application/json"
+
+    def __init__(self, value, status=200):
+        self.value = value
+        self.status = status
+        self.content = self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        pass
+
+    async def iter_chunked(self, size):
+        yield json.dumps(self.value).encode()
+
+
+class Session:
+    def __init__(self, *replies):
+        self.replies = iter(replies)
+        self.requests = []
+
+    def get(self, url, **kwargs):
+        self.requests.append((url, kwargs))
+        return next(self.replies)
+
+
+def product():
+    return {
+        "id": "test_ST",
+        "name": "Testdryck",
+        "url": "/matvaror/dryck/testdryck",
+        "images": [{"url": "test.jpg"}],
+        "returnablePackageDepositInformation": {"salesPrice": 3},
+        "productStoreDetails": {
+            "id": "3208",
+            "prices": {
+                "currentPrice": {"price": 19.5},
+                "promotions": [
+                    {
+                        "id": "promo",
+                        "effectType": "ItemsTotal",
+                        "membersOnly": False,
+                        "from": "2026-12-21T00:00:00+01:00",
+                        "to": "2026-12-27T23:59:00+01:00",
+                        "value": 59,
+                        "minQuantity": 5,
+                        "maxAppliedPerReceipt": 2,
+                        "priceDetails": {"unit": "PCE"},
+                    }
+                ],
+            },
+        },
+    }
+
+
+def page(*items, total=None, number=0):
+    return Reply(
+        {
+            "items": list(items),
+            "currentPage": number,
+            "pageSize": client.PAGE_SIZE,
+            "totalCount": len(items) if total is None else total,
+        }
+    )
+
+
+class ClientTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.enterContext(
+            patch.object(
+                client,
+                "_now",
+                return_value=datetime.fromisoformat("2026-12-23T12:00:00+01:00"),
+            )
+        )
+
+    async def test_expiry_between_refreshes(self):
+        item = product()
+        deal = item["productStoreDetails"]["prices"]["promotions"][0]
+        deal["to"] = "2026-12-23T12:05:00+01:00"
+        data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
+        self.assertEqual(len(client.current_catalog(data)["offers"]), 1)
+        with patch.object(
+            client,
+            "_now",
+            return_value=datetime.fromisoformat("2026-12-23T12:06:00+01:00"),
+        ):
+            self.assertIsNone(client.current_catalog(data))
+        self.assertEqual(len(data["offers"]), 1)
+
+    async def test_midnight_gap_is_not_an_empty_new_campaign(self):
+        with patch.object(
+            client,
+            "_now",
+            return_value=datetime.fromisoformat("2026-12-28T00:02:00+01:00"),
+        ):
+            with self.assertRaises(client.CampaignChange):
+                await client.fetch_offers(Session(page(product())), "3208")
+            empty = await client.fetch_offers(Session(page(), Reply([])), "3208")
+            self.assertEqual(client.current_catalog(empty)["offers"], [])
+            self.assertIsNone(client.current_catalog({**empty, "date": "2026-12-27"}))
+            with self.assertRaises(client.CityGrossError) as failed:
+                await client.fetch_offers(Session(Reply(None, 503)), "3208")
+            self.assertNotIsInstance(failed.exception, client.CampaignChange)
+        with patch.object(
+            client,
+            "_now",
+            return_value=datetime.fromisoformat("2026-12-28T01:02:00+01:00"),
+        ):
+            with self.assertRaises(client.CityGrossError) as delayed:
+                await client.fetch_offers(Session(page(product())), "3208")
+            self.assertNotIsInstance(delayed.exception, client.CampaignChange)
+
+    async def test_store_directory(self):
+        session = Session(
+            Reply(
+                {
+                    "sites": [
+                        {"type": 4, "name": "Town", "storeNumber": None},
+                        {
+                            "type": 3,
+                            "name": "City Gross Uppsala Gränby",
+                            "storeNumber": "3208",
+                        },
+                    ]
+                }
+            )
+        )
+        self.assertEqual(
+            await client.fetch_stores(session), {"3208": "City Gross Uppsala Gränby"}
+        )
+        with self.assertRaises(client.CityGrossError):
+            await client.fetch_stores(Session(Reply({"sites": []})))
+
+    async def test_response_crosses_the_last_campaign_minute(self):
+        before = datetime.fromisoformat("2026-12-27T23:59:59+01:00")
+        after = datetime.fromisoformat("2026-12-28T00:00:03+01:00")
+        with (
+            patch.object(client, "_now", side_effect=[before, after, after]),
+            self.assertRaises(client.CampaignChange),
+        ):
+            await client.fetch_offers(Session(page(product()), Reply([])), "3208")
+
+    async def test_public_only_accurate_bundle_and_leaflet(self):
+        leaflet = {
+            "store": 3208,
+            "availableFrom": "2026-12-21T00:00:00",
+            "availableTo": "2026-12-27T00:00:00",
+            "link": "https://online.flippingbook.com/view/123/",
+        }
+        session = Session(
+            page(product()),
+            Reply(
+                [
+                    {
+                        **leaflet,
+                        "store": 3235,
+                        "link": "https://online.flippingbook.com/view/456/",
+                    },
+                    leaflet,
+                ]
+            ),
+        )
+        data = await client.fetch_offers(session, "3208")
+        self.assertEqual(data["leaflet"], leaflet["link"])
+        (offer,) = data["offers"]
+        self.assertEqual(offer["price"], "5 för 59 kr + pant")
+        self.assertFalse(offer["member"])
+        self.assertIn("2", offer["terms"])
+        self.assertEqual(offer["valid_to"], "2026-12-27")
+        self.assertEqual(
+            offer["image"], "https://www.citygross.se/images/products/test.jpg"
+        )
+        for url, options in session.requests:
+            self.assertTrue(url.startswith("https://www.citygross.se/api/v1/"))
+            self.assertFalse(options["allow_redirects"])
+            self.assertEqual(options["params"]["store"], "3208")
+            self.assertNotIn("cookies", options)
+            self.assertNotIn("auth", options)
+
+    async def test_both_prices_expiry_and_web_only(self):
+        item = product()
+        item["images"] = [{"url": "kaffe-galler-endast-citygrossse.jpg"}]
+        item.pop("returnablePackageDepositInformation")
+        promos = item["productStoreDetails"]["prices"]["promotions"]
+        promos.extend(
+            [
+                {
+                    **promos[0],
+                    "id": "other",
+                    "membersOnly": True,
+                    "minQuantity": 1,
+                    "value": 19.95,
+                    "effectType": "PriceChangeAll",
+                    "priceDetails": {"unit": "KGM"},
+                },
+                {**promos[0], "id": "expired", "to": "2026-12-22T23:59:00+01:00"},
+                {**promos[0], "id": "future", "from": "2026-12-24T00:00:00+01:00"},
+            ]
+        )
+        result = await client.fetch_offers(
+            Session(page(item), Reply(None, 503)), "3208"
+        )
+        self.assertIsNone(result["leaflet"])
+        self.assertEqual(
+            [(o["member"], o["price"]) for o in result["offers"]],
+            [(False, "5 för 59 kr"), (True, "19,95 kr/kg")],
+        )
+        self.assertTrue(result["offers"][1]["online_only"])
+        self.assertIn("2 kg", result["offers"][1]["terms"])
+
+    async def test_empty_week_is_not_the_same_as_a_broken_campaign_schema(self):
+        data = await client.fetch_offers(Session(page(), Reply([])), "3208")
+        self.assertEqual(data["offers"], [])
+        item = product()
+        item["productStoreDetails"]["prices"]["promotions"][0]["effectType"] = "Unknown"
+        with self.assertRaises(client.CityGrossError):
+            await client.fetch_offers(Session(page(item), Reply([])), "3208")
+
+    async def test_bounded_download_and_rejection_of_non_numeric_prices(self):
+        with (
+            patch.object(client, "_MAX_BYTES", 20),
+            self.assertRaises(client.CityGrossError),
+        ):
+            await client.fetch_offers(Session(page(product())), "3208")
+        item = product()
+        item["productStoreDetails"]["prices"]["promotions"][0]["value"] = "59"
+        with self.assertRaises(client.CityGrossError):
+            await client.fetch_offers(Session(page(item)), "3208")
+
+    async def test_reject_foreign_urls_and_wrong_store(self):
+        item = product()
+        item.update(url="//example.com/x", images=[{"url": "../invalid"}])
+        leaf = {
+            "store": 3208,
+            "availableFrom": "2026-12-21",
+            "availableTo": "2026-12-27",
+            "link": "https://online.flippingbook.com.example.org/view/123/",
+        }
+        data = await client.fetch_offers(Session(page(item), Reply([leaf])), "3208")
+        self.assertIsNone(data["leaflet"])
+        self.assertFalse(data["offers"][0]["image"])
+        self.assertFalse(data["offers"][0]["url"])
+        item["productStoreDetails"]["id"] = "3235"
+        with self.assertRaises(client.CityGrossError):
+            await client.fetch_offers(Session(page(item)), "3208")
+
+    async def test_invalid_store_or_broken_response(self):
+        for store, session in [
+            ("3208&store=3235", Session()),
+            ("3208", Session(Reply(None, 302))),
+            ("3208", Session(Reply({"message": "unavailable"}))),
+            ("3208", Session(page(total=1))),
+            ("3208", Session(page(product(), total=999999))),
+        ]:
+            with self.assertRaises(client.CityGrossError):
+                await client.fetch_offers(session, store)
+
+    async def test_next_page_and_duplicate_rejection(self):
+        with patch.object(client, "PAGE_SIZE", 1):
+            first = product()
+            second = {**first, "id": "second_ST"}
+            session = Session(
+                page(first, total=2), page(second, total=2, number=1), Reply([])
+            )
+            self.assertEqual(
+                len((await client.fetch_offers(session, "3208"))["offers"]), 2
+            )
+            self.assertEqual(session.requests[1][1]["params"]["skip"], 1)
+            with self.assertRaises(client.CityGrossError):
+                await client.fetch_offers(
+                    Session(page(first, total=2), page(first, total=2, number=1)),
+                    "3208",
+                )

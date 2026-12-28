@@ -1,0 +1,101 @@
+{
+  "title": "City Gross",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Välj City Gross-butik",
+        "description": "Skapa en lokal inköpslista och hämta webberbjudanden utan inloggning. Kontrollera priserna i butiken.",
+        "data": {
+          "store": "Butik"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Butiken är redan tillagd.",
+      "cannot_connect": "Det gick inte att hämta butikerna. Försök igen senare.",
+      "invalid_store": "Okänd butik."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "offers": {
+        "name": "Webberbjudanden"
+      }
+    },
+    "todo": {
+      "shopping": {
+        "name": "Inköpslista"
+      }
+    }
+  },
+  "services": {
+    "get_offers": {
+      "name": "Hämta webberbjudanden",
+      "description": "Visar butikens senaste kampanjpriser, inklusive PRIO-priser.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Butik",
+          "description": "Välj en konfigurerad City Gross-butik."
+        }
+      }
+    },
+    "match_list": {
+      "name": "Jämför inköpslista",
+      "description": "Jämför öppna rader lokalt. Svaret innehåller varunamn och kan synas i automationsspår.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Butik",
+          "description": "Välj en konfigurerad City Gross-butik."
+        },
+        "list_entity": {
+          "name": "Inköpslista",
+          "description": "Listan läses utan att ändras."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_list": {
+      "message": "Välj en tillgänglig inköpslista."
+    },
+    "unavailable": {
+      "message": "Butikens erbjudanden är inte tillgängliga just nu."
+    },
+    "changed": {
+      "message": "Listan har ändrats. Öppna den igen och försök på nytt."
+    },
+    "save_failed": {
+      "message": "Det gick inte att bekräfta att listan sparades. Kontrollera lagringsutrymmet och läs in listan igen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Jämför eller importera inköpslista",
+        "description": "Klistra in delad City Gross-text med ⬜ eller ✅ för {store}. Ange inga länkar eller kontouppgifter. En jämförelse sparar inget. Import kräver bekräftelse och skapar en lokal kopia utan synk.\n\n[Visa rabattkuponger hos City Gross](https://www.citygross.se/mina-sidor/rabattkuponger). Logga bara in hos City Gross. Jämförelsen använder offentliga webbpriser, inklusive allmänna PRIO-priser. Du kan prova att läsa en öppen appvy i sidomenyn City Gross. Det kräver en separat Android-emulator.",
+        "data": {
+          "text": "Delad text",
+          "include_completed": "Ta med avbockade varor vid import",
+          "compare_only": "Jämför bara öppna varor utan att importera"
+        }
+      },
+      "confirm": {
+        "title": "Bekräfta import",
+        "description": "Lägg till {count} rader i den lokala listan för {store}? {skipped} rader hoppas över. Befintliga varor och avbockningar behålls."
+      }
+    },
+    "error": {
+      "invalid_row": "Kontrollera rad {line}. Skriv en vara per rad, till exempel ⬜ 1 st , Tvål (A2). Högst 200 varor.",
+      "invalid_share": "Kontrollera hela texten. Exempel på en rad är ⬜ 1 st , Tvål (A2). Högst 200 rader med varor och 64 KiB."
+    },
+    "abort": {
+      "compared": "Förslag för {matched} av {open} öppna varor hos {store}. Här visas första träffen för högst tio varor, numrerade efter plats i den delade listan. Datumet anger sista giltighetsdag. Kontrollera sort, villkor och pris i butiken. Inget har sparats.\n\n{suggestions}",
+      "no_matches": "Inga öppna varor matchade aktuella webberbjudanden. Inget har sparats.",
+      "offers_unavailable": "Webberbjudanden är inte tillgängliga just nu. Försök igen senare. Inget har sparats.",
+      "unavailable": "Kontrollera att butikens inköpslista är aktiverad.",
+      "changed": "Listan har ändrats. Öppna den igen och försök på nytt.",
+      "save_failed": "Det gick inte att bekräfta att listan sparades. Kontrollera lagringsutrymmet och läs in listan igen.",
+      "nothing_new": "Inga nya varor att lägga till. Listan är oförändrad."
+    }
+  }
+}

@@ -1,0 +1,19 @@
+get_offers:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: citygross
+match_list:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: citygross
+    list_entity:
+      required: true
+      selector:
+        entity:
+          domain: todo

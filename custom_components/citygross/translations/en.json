@@ -1,0 +1,101 @@
+{
+  "title": "City Gross",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose a City Gross store",
+        "description": "Create a local shopping list and get online offers without signing in. Check prices in store.",
+        "data": {
+          "store": "Store"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Store already configured.",
+      "cannot_connect": "Could not fetch stores. Try again later.",
+      "invalid_store": "Unknown store."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "offers": {
+        "name": "Online offers"
+      }
+    },
+    "todo": {
+      "shopping": {
+        "name": "Shopping list"
+      }
+    }
+  },
+  "services": {
+    "get_offers": {
+      "name": "Get online offers",
+      "description": "Return the latest offers for a store, including PRIO prices.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Store",
+          "description": "Select a configured City Gross store."
+        }
+      }
+    },
+    "match_list": {
+      "name": "Match shopping list",
+      "description": "Compare active items locally. Results include item names and may appear in automation traces.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Store",
+          "description": "Select a configured City Gross store."
+        },
+        "list_entity": {
+          "name": "Shopping list",
+          "description": "The selected list is read only."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_list": {
+      "message": "Choose an available to-do list."
+    },
+    "unavailable": {
+      "message": "Offers for this store are currently unavailable."
+    },
+    "changed": {
+      "message": "The list has changed. Reopen it and try again."
+    },
+    "save_failed": {
+      "message": "Could not verify the saved list. Check storage and reload the list."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Compare or import a shopping list",
+        "description": "Paste City Gross text with ⬜ or ✅ for {store}. Do not paste links or account details. Comparing saves nothing. Importing requires confirmation and saves a local copy without syncing.\n\n[View vouchers at City Gross](https://www.citygross.se/mina-sidor/rabattkuponger). Sign in only at City Gross. The comparison uses public online offers, including general PRIO prices. The experimental City Gross sidebar panel reads an open app view using a dedicated Android emulator.",
+        "data": {
+          "text": "Shared text",
+          "include_completed": "Include checked items when importing",
+          "compare_only": "Compare open items only, without importing"
+        }
+      },
+      "confirm": {
+        "title": "Confirm import",
+        "description": "Add {count} rows to the local list for {store}? Skipping {skipped} rows. Existing items and check marks will be kept."
+      }
+    },
+    "error": {
+      "invalid_row": "Check line {line}. Use one product per line, for example ⬜ 1 st , Soap (A2). Maximum 200 items.",
+      "invalid_share": "Check the entire text. A sample row is ⬜ 1 st , Soap (A2). Maximum 200 items and 64 KiB."
+    },
+    "abort": {
+      "compared": "Suggestions for {matched} of {open} open items at {store}. Showing the first match for up to ten items by position in the shared list. Dates indicate the last day of validity. Check the product, terms and price in store. Nothing was saved.\n\n{suggestions}",
+      "no_matches": "No open items matched current online offers. Nothing was saved.",
+      "offers_unavailable": "Online offers are currently unavailable. Try again later. Nothing was saved.",
+      "unavailable": "Check that the store's shopping list is enabled.",
+      "changed": "The list has changed. Reopen it and try again.",
+      "save_failed": "Could not verify the saved list. Check storage and reload the list.",
+      "nothing_new": "No new items to add. The list is unchanged."
+    }
+  }
+}
