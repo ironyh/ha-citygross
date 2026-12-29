@@ -19,6 +19,237 @@ const list = {
 };
 const card = { title: "Havredryck", description: "10 % rabatt", expires: "2026-12-27" };
 const offers = { state: "offers", offers: [card] };
+const entriesUrl = "config/config_entries/entry?domain=citygross";
+const optionsUrl = "config/config_entries/options/flow";
+const picking = {
+  state: "list", title: "Privat rubrik", items: [
+    ...list.items,
+    { ...list.items[0] },
+    { name: "Mjölk (eko)", quantity: "1,5", unit: "l", checked: false },
+    { ...list.items[1], name: "BANAN", checked: false },
+    { ...list.items[2], name: " TE ", checked: false },
+    ...["geo:abcd", "Bröd (AB12_ST)", "✅ Tvål", "Ä".repeat(252)].map((name) => ({ ...list.items[0], name })),
+  ],
+};
+
+function installOptionsApi({ entriesUrl, optionsUrl }) {
+  const first = { domain: "citygross", entry_id: "one", title: "Test", state: "loaded", supports_options: true };
+  const mock = window.copyMock = {
+    calls: [], next: 0, stores: [
+      first, { ...first, entry_id: "two" }, { ...first, entry_id: "other", domain: "other" },
+      { ...first, entry_id: "off", disabled_by: "user" }, { ...first, entry_id: "bad", state: "setup_error" },
+      { ...first, entry_id: "old", supports_options: false },
+    ],
+  };
+  const handlers = new Map();
+  window.demoHass.callApi = async (method, path, body) => {
+    mock.calls.push({ method, path, body });
+    const stage = method === "GET" ? "stores" : method === "DELETE" ? "delete" :
+      path === optionsUrl ? "init" : body?.text ? "preview" : "confirm";
+    if (mock.hold === stage) await new Promise((resolve) => { mock.release = resolve; });
+    if (mock.fail === stage) throw Error("secret error message");
+    if (stage === "stores" && path === entriesUrl) return mock.stores;
+    if (stage === "init") {
+      const flow_id = (++mock.next).toString(16).padStart(32, "0");
+      handlers.set(flow_id, body.handler);
+      return { type: "form", step_id: "init", handler: body.handler, flow_id, errors: {},
+        data_schema: [{ name: "text" }], ...mock.init };
+    }
+    const flow_id = path.split("/").at(-1);
+    const handler = handlers.get(flow_id);
+    if (!handler) throw Error("Unknown flow");
+    if (stage === "delete") return {};
+    if (stage === "preview") {
+      const count = String(body.text.split("\n").length);
+      return { type: "form", step_id: "confirm", last_step: true, handler, flow_id,
+        description_placeholders: { count, skipped: "0" }, ...mock.preview };
+    }
+    return { type: "create_entry", handler, flow_id, ...mock.confirm };
+  };
+}
+
+async function checkCopies({ page, panel, button, visible, absent, read, connect, code }) {
+  const configure = (patch) => page.evaluate((patch) => { Object.assign(window.copyMock, patch); }, patch);
+  const calls = () => page.evaluate(() => window.copyMock.calls);
+  const skip = () => button("Avbryt").click();
+  const select = page.getByLabel("City Gross-lista i Home Assistant");
+  const start = () => button("Kopiera öppna varor").click();
+  const review = () => button("Granska urvalet").click();
+  const preview = () => button("Förhandsgranska i Home Assistant").click();
+  const submit = button("Lägg till · 1");
+  const release = () => page.evaluate(() => {
+    window.copyMock.hold = null;
+    window.copyMock.release();
+    delete window.copyMock.release;
+  });
+  const choose = async () => {
+    await start();
+    await select.selectOption("two");
+    await page.getByLabel("Välj alla").check();
+    await review();
+  };
+  const previewOne = async () => {
+    await choose();
+    await preview();
+    await submit.waitFor();
+  };
+  await read(picking);
+  await start();
+  await select.waitFor();
+  assert.deepEqual(await select.locator("option").allTextContents(), ["Välj butik", "Test · one", "Test · two"]);
+  assert.deepEqual(await panel.locator(".copy li").allTextContents(), [
+    "1 st Ägg · rad 1", "1 st Ägg · rad 4", "1,5 l Mjölk (eko)",
+  ]);
+  assert.equal(await button("Granska urvalet").isDisabled(), true);
+  await page.getByLabel("Välj alla").check();
+  await visible("Valda rader · 3");
+  assert.equal(await button("Granska urvalet").isDisabled(), true);
+  await select.selectOption("two");
+  await page.getByLabel("1 st Ägg · rad 4").uncheck();
+  await review();
+  await visible("Till Test · two");
+  await visible("Valda rader · 2");
+  await page.getByText(/Ditt urval finns bara i webbläsaren/).waitFor();
+  await button("Ändra urval").click();
+  await page.getByLabel("1 st Ägg · rad 4").check();
+  await review();
+  assert.deepEqual(await calls(), [{ method: "GET", path: entriesUrl, body: undefined }]);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await configure({ preview: { description_placeholders: { count: "2", skipped: "1" } } });
+  await preview();
+  await visible("Nya rader · 2 — Överhoppade rader · 1");
+  await absent("Ditt urval finns bara i webbläsaren");
+  const own = optionsUrl + "/" + "1".padStart(32, "0");
+  assert.deepEqual((await calls()).slice(1), [
+    { method: "GET", path: entriesUrl, body: undefined },
+    { method: "POST", path: optionsUrl, body: { handler: "two" } },
+    { method: "POST", path: own, body: {
+      text: "⬜ 1 st, Ägg (Ägg)\n⬜ 1 st, Ägg (Ägg)\n⬜ 1,5 l, Mjölk (eko) (Mjölk (eko))",
+      include_completed: false, compare_only: false,
+    } },
+  ]);
+  await skip();
+  assert.deepEqual((await calls()).at(-1), { method: "DELETE", path: own, body: undefined });
+  assert.equal(await panel.locator(".copy input").count(), 0);
+  await choose();
+  await preview();
+  await button("Lägg till · 2").evaluate((el) => { el.click(); el.click(); });
+  await visible("Tillagda rader · 2");
+  const writes = async () => (await calls()).filter((call) => call.body && !Object.keys(call.body).length);
+  assert.deepEqual(await writes(), [{ method: "POST", path: optionsUrl + "/" + "2".padStart(32, "0"), body: {} }]);
+  await read(picking);
+  await configure({ preview: { type: "abort", reason: "nothing_new" } });
+  await choose();
+  await preview();
+  await visible("Alla valda rader finns redan. Inget har lagts till.");
+  assert.equal((await writes()).length, 1);
+  await read({ ...list, items: list.items.slice(1) });
+  await visible("Det finns inga entydigt öppna varor att kopiera.");
+  assert.equal(await button("Kopiera öppna varor").count(), 0);
+  // The text limit applies to UTF-8 bytes including the echoed name.
+  await read({ ...list, items: Array(100).fill({ ...list.items[0], name: "Å".repeat(200) }) });
+  await start();
+  await select.selectOption("two");
+  await page.getByLabel("Välj alla").check();
+  await visible("Urvalet är för stort. Välj färre varor.");
+  assert.equal(await button("Granska urvalet").isDisabled(), true);
+  await skip();
+  await read(list);
+  await choose();
+  await page.evaluate(() => { window.copyMock.stores[1].state = "not_loaded"; });
+  await preview();
+  await page.getByText(/Listan har ändrats/).waitFor();
+  assert.equal((await calls()).at(-1).method, "GET");
+  await page.evaluate(() => { window.copyMock.stores[1].state = "loaded"; });
+  await read(list);
+  await configure({ preview: null, init: { handler: "someone_else" } });
+  await choose();
+  await preview();
+  await page.getByText(/Förhandsgranskningen misslyckades/).waitFor();
+  assert.equal((await calls()).at(-1).path, optionsUrl);
+  await configure({ init: null, preview: { description_placeholders: { count: "2", skipped: "0" } } });
+  await choose();
+  await preview();
+  await page.getByText(/Förhandsgranskningen misslyckades/).waitFor();
+  assert.equal((await calls()).at(-1).method, "DELETE");
+  await configure({ preview: null, hold: "init" });
+  await choose();
+  await preview();
+  await page.waitForFunction(() => window.copyMock.release);
+  await skip();
+  await release();
+  await page.waitForFunction(() => window.copyMock.calls.at(-1).method === "DELETE");
+  assert.equal((await calls()).at(-2).path, optionsUrl);
+  await configure({ hold: "preview" });
+  await choose();
+  await preview();
+  await page.waitForFunction(() => window.copyMock.release);
+  await read(list);
+  await release();
+  assert.equal((await calls()).at(-1).method, "DELETE");
+  assert.equal(await submit.count(), 0);
+  await previewOne();
+  await read(offers);
+  assert.equal((await calls()).at(-1).method, "DELETE");
+  assert.equal(await button("Kopiera öppna varor").count(), 0);
+  await read(list);
+  await configure({ confirm: { type: "abort", reason: "changed" } });
+  await previewOne();
+  await submit.click();
+  await page.getByText(/Listan har ändrats/).waitFor();
+  await read(list);
+  await configure({ confirm: null, fail: "confirm" });
+  await previewOne();
+  await submit.click();
+  await page.getByText(/Kontrollera listan i Home Assistant innan/).waitFor();
+  await absent("secret error message");
+  assert.equal(await button("Kopiera öppna varor").count(), 0);
+  assert.equal((await writes()).length, 3);
+  await read(list);
+  await configure({ fail: null, hold: "confirm" });
+  await previewOne();
+  await submit.click();
+  await page.waitForFunction(() => window.copyMock.release);
+  assert.equal(await button("Läs igen").isDisabled(), true);
+  await page.clock.fastForward(21000);
+  await page.getByText(/Kontrollera listan i Home Assistant innan/).waitFor();
+  await release();
+  await absent("Tillagda rader");
+  assert.equal((await writes()).length, 4);
+  await read(list);
+  await previewOne();
+  await page.clock.fastForward(601000);
+  await code.waitFor();
+  assert.equal((await calls()).at(-1).method, "DELETE");
+  await connect();
+  await previewOne();
+  await panel.evaluate((el) => {
+    el.hass = { ...window.demoHass, user: { is_admin: false, id: "test" } };
+  });
+  await absent("Ägg");
+  assert.equal((await calls()).at(-1).method, "DELETE");
+  assert.equal((await writes()).length, 4);
+  assert(!JSON.stringify(await calls()).includes(key));
+  assert(!JSON.stringify(await calls()).includes(picking.title));
+  assert(!JSON.stringify(await calls()).includes(card.title));
+  assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  await panel.evaluate((el) => { el.hass = { ...window.demoHass, language: "en" }; });
+  const english = page.getByLabel("Pairing code", { exact: true });
+  await english.fill(pair);
+  await english.press("Enter");
+  await button("Copy open items").click();
+  await page.getByLabel("City Gross list in Home Assistant").selectOption("one");
+  await page.getByLabel("Select all").check();
+  await button("Review selection").click();
+  await button("Preview in Home Assistant").click();
+  await visible("New rows · 1 — Skipped rows · 0");
+  await button("Cancel").click();
+  assert.equal((await calls()).at(-1).method, "DELETE");
+  await panel.evaluate((el) => { el.hass = window.demoHass; });
+  await connect();
+  await visible(list.title);
+}
+
 const markup = `<!doctype html><meta charset="utf-8"><style>body{margin:0}</style>
   <citygross-account-panel></citygross-account-panel>
   <script type="module">
@@ -48,6 +279,9 @@ const markup = `<!doctype html><meta charset="utf-8"><style>body{margin:0}</styl
             {summary:"Havredryck Eko",status:"needs_action"},
             {summary:"3 st Havredryck",status:"completed"},
             {summary:"Dryck",status:"needs_action"},
+            {summary:"1 fp Kanel",status:"needs_action"},
+            {summary:"1 msk Kanel",status:"needs_action"},
+            {summary:"1 påse Kanel",status:"needs_action"},
             {summary:"Stängd uppgift",status:"completed"},
             {summary:"10 %",status:"needs_action"}
           ]},
@@ -88,6 +322,10 @@ test("manual City Gross panel reads never persist credentials or stale results",
     if ([origin, "http://untrusted.test"].includes(url.origin)) {
       if (url.pathname === "/panel.js") {
         return route.fulfill({ contentType: "text/javascript", body: source });
+      }
+      if (url.pathname === "/personal-offer.js") {
+        return route.fulfill({ contentType: "text/javascript",
+          body: readFileSync(join(__dirname, "../custom_components/citygross/personal-offer.js"), "utf8") });
       }
       if (url.pathname === "/citygross-account") {
         return route.fulfill({ contentType: "text/html", body: markup });
@@ -134,6 +372,41 @@ test("manual City Gross panel reads never persist credentials or stale results",
   };
   await page.goto(origin + "/citygross-account");
   await code.waitFor();
+  await page.evaluate(installOptionsApi, { entriesUrl, optionsUrl });
+  const manual = async (date) => {
+    await page.getByText("Jämför en egen rabatt", {exact: true}).click();
+    await page.getByLabel("Varunamn", {exact: true}).fill("Havredryck");
+    await page.getByLabel("Rabatt", {exact: true}).fill("10");
+    await page.getByRole("combobox", { name: "Enhet" }).selectOption("%");
+    await panel.locator('[type="date"]').fill(date);
+    await button("Visa rabatt").click();
+    await page.getByText(/10 % rabatt · Manuellt angiven/).waitFor();
+    assert.equal(await code.count(), 0);
+  };
+  await manual("2026-12-27");
+  await page.getByLabel("Inköpslista i Home Assistant").selectOption("todo.shopping");
+  await button("Jämför med öppna varor").click();
+  await visible("Liknande text i listan · 2 l Havredryck");
+  await absent("Havredryck 10 %");
+  assert.equal(requests.length, 0);
+  assert.deepEqual(await page.evaluate(() => window.queries), [{
+    type: "call_service", domain: "todo", service: "get_items",
+    service_data: { status: ["needs_action"] }, target: { entity_id: "todo.shopping" },
+    return_response: true,
+  }]);
+  await page.evaluate(() => { delete window.queries; });
+  await button("Stäng och rensa").click();
+  await absent("Havredryck");
+  await manual("2026-12-27");
+  await page.clock.fastForward(601000);
+  await absent("Havredryck");
+  await code.waitFor();
+  await manual("2026-12-27");
+  await panel.evaluate(el => { el.hass = { ...window.demoHass, user: {is_admin: true, id: "another"} }; });
+  await absent("Havredryck");
+  await panel.evaluate(el => { el.hass = window.demoHass; });
+  assert.deepEqual(await page.evaluate(() => window.copyMock.calls), []);
+  assert.equal(requests.length, 0);
   await page.evaluate(() => { document.cookie = "fake=private; path=/"; });
   const download = page.waitForEvent("download");
   await button("Hämta läsaren").click();
@@ -165,6 +438,8 @@ test("manual City Gross panel reads never persist credentials or stale results",
   await absent(key);
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(await page.evaluate(() => window.copyMock.calls), []);
+  await checkCopies({ page, panel, button, visible, absent, read, connect, code });
   await read(offers);
   await visible(card.title);
   await visible(card.description);
@@ -205,6 +480,10 @@ test("manual City Gross panel reads never persist credentials or stale results",
   await absent("2 l Havredryck");
   await compare.click();
   await visible("Inga liknande varunamn hittades på de synliga korten.");
+  await read({ state: "offers", offers: [{ ...card, title: "Kanel" }] });
+  await selector.selectOption("todo.shopping");
+  await compare.click();
+  await visible("Liknande text i listan · 1 fp Kanel, 1 msk Kanel, 1 påse Kanel");
   await read({ state: "offers", offers: [{ ...card, title: "Mjölk 3,0 % fett", description: "Gäller ej grädde" }] });
   await selector.selectOption("todo.shopping");
   await compare.click();
@@ -275,6 +554,11 @@ test("manual City Gross panel reads never persist credentials or stale results",
   assert.equal(await code.inputValue(), "");
   status = 200;
   response = offers;
+  await page.clock.setSystemTime(new Date("2026-12-27T22:59:55Z"));
+  await manual("2026-12-27");
+  await page.clock.fastForward(6000);
+  await absent("Havredryck");
+  await code.waitFor();
   await page.clock.setSystemTime(new Date("2026-12-27T22:59:55Z"));
   await connect();
   await visible(card.title);

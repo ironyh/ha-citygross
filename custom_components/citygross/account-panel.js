@@ -1,7 +1,13 @@
-// Deliberate, one-view reads. Only the ZIP download uses HA authentication.
+// Manual, one-view reads. Copying items to HA requires a separate review.
+import { personalOffer } from "./personal-offer.js";
+
 const translations = {
   sv: {
     menu: "Meny", title: "City Gross", intro: "Läs från appen",
+    manual: "Egen rabatt", clear: "Stäng och rensa",
+    manualHint: "Jämför varunamnet med din lista. Kontrollera sort, mängd och villkor i originalet.",
+    manualEnd: "Uppgifterna har rensats. Ange rabatten på nytt om du vill fortsätta.",
+    otherChannels: "En rabatt kan också komma via sms, brev eller mejl.", terms: "City Gross kupongvillkor",
     lead: "Se de varor eller personliga rabatter som syns i appen just nu. Du väljer själv när vyn ska läsas.",
     admin: "Bara administratörer i Home Assistant kan använda läsaren.",
     insecure: "Öppna Home Assistant med HTTPS eller via localhost på läsarens dator.",
@@ -23,6 +29,22 @@ const translations = {
     checked: "Avbockad", openItem: "Öppen", unknown: "Status okänd", valid: "Giltig till",
     noVisible: "Inga personliga rabattkort syntes i den öppna vyn. Kontot kan ändå ha rabatter. Kontrollera butik och dra nedåt på appens startsida för att uppdatera. Välj sedan Läs igen.",
     repeated: "Samma varunamn syns som både öppet och avbockat. Om det ser fel ut, öppna listan på nytt i City Gross och välj Läs igen.",
+    copy: "Kopiera öppna varor", target: "City Gross-lista i Home Assistant", store: "Välj butik",
+    finding: "Hämtar butiker från Home Assistant…", noStore: "Det finns ingen tillgänglig City Gross-lista i Home Assistant.",
+    chooseItems: "Välj varor", all: "Välj alla", selected: "Valda rader", review: "Granska urvalet",
+    destination: "Till", row: "rad",
+    excluded: "Avbockade, oklara och ogiltiga rader har utelämnats.",
+    noEligible: "Det finns inga entydigt öppna varor att kopiera.",
+    duplicates: "Lika rader räknas var för sig. Välj bara de exemplar du vill ha.",
+    tooLarge: "Urvalet är för stort. Välj färre varor.",
+    local: "Ditt urval finns bara i webbläsaren. När du förhandsgranskar skickas de valda varornas namn, mängd och enhet till Home Assistant. Appens lista ändras aldrig.",
+    edit: "Ändra urval", cancel: "Avbryt", preview: "Förhandsgranska i Home Assistant",
+    checking: "Kontrollerar vilka varor som redan finns…", count: "Nya rader", skipped: "Överhoppade rader",
+    add: "Lägg till", saving: "Sparar i Home Assistant…", saved: "Tillagda rader",
+    nothing: "Alla valda rader finns redan. Inget har lagts till.",
+    retry: "Förhandsgranskningen misslyckades. Kontrollera butiken, varorna och din behörighet och försök igen.",
+    stale: "Listan har ändrats eller är inte tillgänglig. Läs igen och granska ett nytt urval.",
+    uncertain: "Det gick inte att bekräfta sparandet. Kontrollera listan i Home Assistant innan du kopierar igen.",
     compare: "Jämför med öppna varor", choose: "Välj en HA-lista", listLabel: "Inköpslista i Home Assistant",
     compareHint: "Jämförelsen letar efter ord på rabattkorten. Kontrollera alltid sort, mängd och villkor i appen.",
     matches: "Liknande text i listan", noMatch: "Inga liknande varunamn hittades på de synliga korten.",
@@ -32,6 +54,10 @@ const translations = {
   },
   en: {
     menu: "Menu", title: "City Gross", intro: "Read from the app",
+    manual: "Your discount", clear: "Close and clear",
+    manualHint: "Compare the product name with your list. Check the variety, amount and original terms.",
+    manualEnd: "Details cleared. Enter the discount again to continue.",
+    otherChannels: "You may also receive discounts by text message, mail or email.", terms: "City Gross coupon terms",
     lead: "See the items or personal discounts currently visible in the app. You choose when to read the view.",
     admin: "Only Home Assistant administrators can use the reader.",
     insecure: "Open Home Assistant over HTTPS or via localhost on the computer running the reader.",
@@ -53,6 +79,22 @@ const translations = {
     checked: "Completed", openItem: "Open", unknown: "Status unknown", valid: "Valid through",
     noVisible: "No personal discount cards were visible in this view. Your account may still have offers. Check the store and pull down on the app home screen to refresh. Then select Read again.",
     repeated: "The same item name appears as both open and completed. If this looks wrong, reopen the list in City Gross and select Read again.",
+    copy: "Copy open items", target: "City Gross list in Home Assistant", store: "Choose a store",
+    finding: "Getting stores from Home Assistant…", noStore: "No City Gross list is available in Home Assistant.",
+    chooseItems: "Choose items", all: "Select all", selected: "Selected rows", review: "Review selection",
+    destination: "To", row: "row",
+    excluded: "Completed, ambiguous and invalid rows have been left out.",
+    noEligible: "No items are clearly marked as open and ready to copy.",
+    duplicates: "Matching rows count separately. Select only the copies you want.",
+    tooLarge: "The selection is too large. Choose fewer items.",
+    local: "Your selection is still in this browser. Previewing sends the selected names, quantities and units to Home Assistant. The list in the app stays unchanged.",
+    edit: "Edit selection", cancel: "Cancel", preview: "Preview in Home Assistant",
+    checking: "Checking for existing items…", count: "New rows", skipped: "Skipped rows",
+    add: "Add", saving: "Saving to Home Assistant…", saved: "Rows added",
+    nothing: "All selected rows were already on the list. Nothing was added.",
+    retry: "Could not preview the items. Check the store, items and your access, then try again.",
+    stale: "The list has changed or is unavailable. Read again and review a new selection.",
+    uncertain: "Could not confirm the save. Check the list in Home Assistant before copying again.",
     compare: "Compare open items", choose: "Choose an HA list", listLabel: "Home Assistant shopping list",
     compareHint: "Compare words on the cards. Check the variety, amount and conditions in the app.",
     matches: "Similar text in your list", noMatch: "No similar item names found on the visible cards.",
@@ -114,6 +156,20 @@ const style = `
   .compare button:disabled { cursor:default; }
   .compare small { margin-top:8px; }
   .similar { font-weight:500; margin:8px 0 0; }
+  .copy { border-top:1px solid var(--divider-color,#d7e0e2); margin-top:16px; padding-top:16px; }
+  .copy .actions, .copy p, .copy h3 { margin-top:12px; }
+  .copy button:disabled { cursor:default; }
+  .copy ul { margin-top:0; }
+  .copy li { padding:0; }
+  .copy label { display:flex; gap:10px; align-items:center; min-height:46px; width:100%; cursor:pointer; }
+  .copy input { min-height:20px; width:20px; flex:none; margin:0; accent-color:var(--primary-color,#0076a1); }
+  .copy strong { display:block; margin-top:12px; }
+  .copy select { min-width:0; }
+  .copy .summary li { padding:6px 0; }
+  details { margin-bottom:20px; border-bottom:1px solid var(--divider-color,#d7e0e2); }
+  details[open] { padding-bottom:16px; }
+  a { color:var(--primary-color,#0076a1); }
+  .manual { margin-bottom:16px; }
 `;
 
 function node(tag, text, cls) {
@@ -172,10 +228,50 @@ function availableList(id, state) {
   return /^todo\.[a-z0-9_]+$/.test(id) && state && !["unknown", "unavailable"].includes(state.state);
 }
 
+// Never infer an open item from an unknown section or a conflicting label.
+// Retain individual copies so HA can match their multiplicity on a later read.
+function copyRows(items) {
+  const key = (item) => item.name.normalize("NFC").trim().replace(/\s+/gu, " ").toLocaleLowerCase("sv-SE");
+  const unclear = new Set(items.filter((item) => item.checked !== false).map(key));
+  const rows = [];
+  items.forEach((item, index) => {
+    if (item.checked !== false || unclear.has(key(item))) return;
+    const name = item.name.trim();
+    const amount = item.quantity + " " + item.unit;
+    const summary = amount + " " + name;
+    // share.py accepts free text with an echoed name. Never include a title,
+    // article number, pairing data or fields from another kind of view.
+    if ([...summary].length > 255 || !Number(item.quantity.replace(",", ".")) || !/\p{L}/u.test(name) ||
+        /[⬜✅\p{Zl}\p{Zp}]|www\.|\b[a-z][a-z0-9+.-]*:\S|\b[a-z0-9]+_[a-z0-9]+\b/iu.test(name)) return;
+    rows.push({ index: index + 1, summary, text: "⬜ " + amount + ", " + name + " (" + name + ")" });
+  });
+  return rows;
+}
+
+const optionsPath = "config/config_entries/options/flow";
+
+async function stores(api) {
+  const entries = await api("GET", "config/config_entries/entry?domain=citygross");
+  return entries.filter((entry) => entry?.domain === "citygross" && entry.state === "loaded" &&
+    entry.supports_options === true && !entry.disabled_by && typeof entry.title === "string" &&
+    entry.title.trim() && typeof entry.entry_id === "string" && /^[a-z0-9_-]+$/i.test(entry.entry_id));
+}
+
+async function discardFlow(api, id) {
+  // Best effort, including when a late init reply arrives after cancellation.
+  // Only ids returned by our own successful init are ever used here.
+  try {
+    await api("DELETE", optionsPath + "/" + id);
+  } catch {
+    // A lost connection or revoked access cannot turn a preview into a write.
+  }
+}
+
 function words(value) {
   const tokens = value.normalize("NFC").toLocaleLowerCase("sv-SE").match(/\p{L}+|\d+(?:[.,]\d+)?/gu) || [];
   return tokens.filter((word, i) => !/^\d/.test(word) &&
-    !(i && /^\d/.test(tokens[i - 1]) && /^(?:g|hg|kg|ml|cl|dl|l|liter|st|stycken|pkt|förp|x)$/.test(word)));
+    !(i && /^\d/.test(tokens[i - 1]) &&
+      /^(?:g|hg|kg|ml|cl|dl|l|liter|st|stycken|pkt|förp|fp|pack|påse|påsar|msk|tsk|krm|x)$/.test(word)));
 }
 
 function percentages(value) {
@@ -203,6 +299,8 @@ class CityGrossAccountPanel extends HTMLElement {
   #dayTimer;
   #main;
   #section;
+  #copy;
+  #manual = false;
 
   constructor() {
     super();
@@ -217,7 +315,7 @@ class CityGrossAccountPanel extends HTMLElement {
     const lang = value?.language?.startsWith("sv") ? "sv" : "en";
     this.#hass = value;
     if (user === this.#user && lang === this.#lang) {
-      const selected = this.#section?.querySelector("select")?.value;
+      const selected = this.#section?.querySelector(".compare select")?.value;
       if (selected && !availableList(selected, value?.states?.[selected])) {
         this.#section.querySelectorAll(".similar, .compare").forEach((el) => el.remove());
       }
@@ -238,6 +336,7 @@ class CityGrossAccountPanel extends HTMLElement {
     window.addEventListener("pagehide", this.#leave);
     window.addEventListener("location-changed", this.#checkLocation);
     window.addEventListener("popstate", this.#checkLocation);
+    document.addEventListener("visibilitychange", this.#visibility);
     this.#render();
   }
 
@@ -245,15 +344,23 @@ class CityGrossAccountPanel extends HTMLElement {
     window.removeEventListener("pagehide", this.#leave);
     window.removeEventListener("location-changed", this.#checkLocation);
     window.removeEventListener("popstate", this.#checkLocation);
+    document.removeEventListener("visibilitychange", this.#visibility);
     this.#stop();
   }
 
   #leave = () => this.#stop();
+  #visibility = () => {
+    if (this.#manual && document.hidden) this.#stop();
+    else if (Date.now() >= this.#deadline) this.#stop(this.#t.expired);
+  };
   #checkLocation = () => {
     if (location.pathname.replace(/\/$/, "") !== "/citygross-account") this.#stop();
   };
 
   #stop(reason, revoke = true, manual = false) {
+    if (this.#copy?.writing && this.#user) reason = [reason, this.#t.uncertain].filter(Boolean).join(" ");
+    this.#endCopy();
+    this.#manual = false;
     clearTimeout(this.#timer);
     this.#timer = undefined;
     this.#deadline = undefined;
@@ -341,7 +448,45 @@ class CityGrossAccountPanel extends HTMLElement {
       this.#render();
       this.#read();
     });
-    this.#section.append(node("h2", t.intro), node("p", t.lead), steps, form);
+    this.#section.append(personalOffer(this.#lang, (offer) => this.#showManual(offer)),
+      node("h2", t.intro), node("p", t.lead), steps, form);
+  }
+
+  #showManual(offer) {
+    if (!this.isConnected || !this.#user || this.#pair) return;
+    this.#stop();
+    this.#manual = true;
+    const t = this.#t;
+    const close = button(t.clear, () => this.#stop(), "secondary");
+    const output = node("div", "", "manual");
+    output.append(node("h2", t.manual));
+    this.#section.replaceChildren(output, close);
+    this.#main.querySelector("footer").remove();
+    this.#deadline = Date.now() + 600000;
+    this.#timer = setTimeout(() => this.#stop(t.manualEnd), 600000);
+    this.#showOffers(output, [offer], true);
+    close.focus({preventScroll: true});
+    this.scrollTop = 0;
+  }
+
+  #showOffers(output, offers, manual = false) {
+    for (const { title, description, expires } of offers) {
+      const article = node("article");
+      article.append(node("h3", title), node("p", description), node("time", this.#t.valid + " " + expires));
+      output.append(article);
+    }
+    this.#addComparison(output, manual);
+    // Both reader and manual views last at most ten minutes.
+    const now = new Date();
+    const clock = stockholm.format(now).split(" ")[1];
+    if (clock.startsWith("23:5")) {
+      const [, minute, second] = clock.split(":").map(Number);
+      const left = ((60 - minute) * 60 - second) * 1000 - now.getMilliseconds();
+      this.#dayTimer = setTimeout(() => {
+        if (manual) this.#stop(this.#t.manualEnd);
+        else this.#message(this.#t.changed);
+      }, left);
+    }
   }
 
   #expireBy(time) {
@@ -375,14 +520,229 @@ class CityGrossAccountPanel extends HTMLElement {
   }
 
   #message(text, error = true) {
-    this.#section.querySelector("[role]")?.remove();
+    this.#section.querySelector(":scope > [role]")?.remove();
     const message = node("div", text);
     message.setAttribute("role", error ? "alert" : "status");
     this.#section.append(message);
     return message;
   }
 
-  #addComparison(output) {
+  #addCopy(output, source, items) {
+    if (typeof this.#hass.callApi !== "function") return;
+    const t = this.#t;
+    const rows = copyRows(items);
+    if (!rows.length) {
+      output.append(node("small", t.noEligible));
+      return;
+    }
+    const box = node("div", "", "copy");
+    const start = button(t.copy, () => {
+      if (this.#copy || !start.isConnected) return;
+      const job = this.#copy = {
+        box, source, start, api: this.#hass.callApi.bind(this.#hass),
+        refresh: this.#section.querySelector("button"),
+      };
+      if (!this.#active(job)) return;
+      job.cancel = button(t.cancel, () => {
+        if (this.#active(job) && !job.writing) this.#endCopy();
+      }, "secondary");
+      source.hidden = true;
+      box.replaceChildren(node("p", t.finding), job.cancel);
+      this.#choose(job, rows, items.length);
+    }, "secondary");
+    box.append(start);
+    source.before(box);
+  }
+
+  #active(job) {
+    if (this.#copy !== job || !job.box.isConnected) return false;
+    if (!this.#hass.user?.is_admin || this.#hass.user.id !== this.#user) {
+      this.#stop(this.#t.admin);
+      return false;
+    }
+    if (Date.now() >= this.#deadline) {
+      this.#stop(this.#t.expired);
+      return false;
+    }
+    return true;
+  }
+
+  #endCopy(message, retry = false) {
+    const job = this.#copy;
+    if (!job) return;
+    this.#copy = undefined;
+    clearTimeout(job.timer);
+    if (job.flow && !job.writing) discardFlow(job.api, job.flow);
+    job.refresh.disabled = job.source.hidden = false;
+    job.box.replaceChildren();
+    if (message) {
+      const notice = node("p", message);
+      notice.tabIndex = -1;
+      job.box.append(notice);
+      notice.focus();
+    }
+    if (!message || retry) job.box.append(job.start);
+  }
+
+  async #choose(job, rows, total) {
+    const t = this.#t;
+    let targets;
+    try {
+      targets = await stores(job.api);
+    } catch {
+      if (this.#active(job)) this.#endCopy(t.retry, true);
+      return;
+    }
+    if (!this.#active(job)) return;
+    if (!targets.length) return this.#endCopy(t.noStore, true);
+    const form = node("div");
+    const label = node("label", t.target);
+    const select = node("select");
+    select.id = label.htmlFor = "citygross-store";
+    select.add(new Option(t.store, ""));
+    for (const { title, entry_id } of targets) {
+      const duplicate = targets.some((other) => other.entry_id !== entry_id && other.title === title);
+      select.add(new Option(duplicate ? title + " · " + entry_id : title, entry_id));
+    }
+    form.append(label, select, node("h3", t.chooseItems));
+    if (rows.length !== total) form.append(node("small", t.excluded));
+    const counts = new Map();
+    for (const { summary } of rows) counts.set(summary, (counts.get(summary) || 0) + 1);
+    if (counts.size !== rows.length) form.append(node("small", t.duplicates));
+    const checkbox = (container, text) => {
+      const item = node("label");
+      const input = node("input");
+      input.type = "checkbox";
+      item.append(input, node("span", text));
+      container.append(item);
+      return input;
+    };
+    const all = checkbox(form, t.all);
+    const list = node("ul");
+    const choices = rows.map((row) => {
+      const li = node("li");
+      list.append(li);
+      const suffix = counts.get(row.summary) > 1 ? " · " + t.row + " " + row.index : "";
+      return checkbox(li, row.summary + suffix);
+    });
+    const count = node("strong");
+    count.setAttribute("aria-live", "polite");
+    const actions = node("div", "", "actions");
+    const review = button(t.review, () => {
+      if (!this.#active(job) || !review.isConnected || review.disabled) return;
+      const target = targets.find((entry) => entry.entry_id === select.value);
+      if (!target) return;
+      const selected = rows.filter((_, i) => choices[i].checked);
+      const summary = node("ul", "", "summary");
+      for (const row of selected) summary.append(node("li", row.summary));
+      const heading = node("h3", t.destination + " " + select.selectedOptions[0].textContent);
+      heading.tabIndex = -1;
+      const note = node("p", t.local);
+      const next = node("div", "", "actions");
+      const proceed = button(t.preview, () => {
+        if (!this.#active(job) || !proceed.isConnected) return;
+        this.#preview(job, target, selected, note, next);
+      });
+      const edit = button(t.edit, () => {
+        if (!this.#active(job) || !edit.isConnected) return;
+        actions.append(job.cancel);
+        job.box.replaceChildren(form);
+        select.focus();
+      }, "secondary");
+      next.append(proceed, edit, job.cancel);
+      job.box.replaceChildren(heading, node("p", t.selected + " · " + selected.length), summary, note, next);
+      heading.focus();
+    });
+    const update = () => {
+      const selected = rows.filter((_, i) => choices[i].checked);
+      all.checked = selected.length === rows.length;
+      all.indeterminate = !!selected.length && !all.checked;
+      const tooLarge = new TextEncoder().encode(selected.map((row) => row.text).join("\n")).length > 65536;
+      count.textContent = tooLarge ? t.tooLarge : t.selected + " · " + selected.length;
+      review.disabled = !select.value || !selected.length || tooLarge;
+    };
+    all.addEventListener("change", () => {
+      for (const choice of choices) choice.checked = all.checked;
+    });
+    form.addEventListener("change", update);
+    update();
+    actions.append(review, job.cancel);
+    form.append(list, count, actions);
+    job.box.replaceChildren(form);
+    select.focus();
+  }
+
+  async #preview(job, target, selected, note, actions) {
+    const t = this.#t;
+    note.textContent = t.checking;
+    actions.replaceChildren(job.cancel);
+    try {
+      // Recheck the selected config entry before creating a fresh admin flow.
+      const entries = await stores(job.api);
+      if (!this.#active(job)) return;
+      if (!entries.some((entry) => entry.entry_id === target.entry_id && entry.title === target.title)) {
+        return this.#endCopy(t.stale);
+      }
+      const handler = target.entry_id;
+      const init = await job.api("POST", optionsPath, { handler });
+      if (init?.type !== "form" || init.handler !== handler || init.step_id !== "init" ||
+          typeof init.flow_id !== "string" || !/^[0-9a-f]{32}$/i.test(init.flow_id)) throw Error();
+      if (!this.#active(job)) return discardFlow(job.api, init.flow_id);
+      job.flow = init.flow_id;
+      if (init.last_step || !init.data_schema?.some((field) => field.name === "text") ||
+          Object.keys(init.errors || {}).length) throw Error();
+      const result = await job.api("POST", optionsPath + "/" + job.flow, {
+        text: selected.map((row) => row.text).join("\n"), include_completed: false, compare_only: false,
+      });
+      if (!this.#active(job)) return;
+      if (result?.handler !== handler || result.flow_id !== job.flow) throw Error();
+      if (result.type === "abort") {
+        job.flow = undefined;
+        if (result.reason === "nothing_new") return this.#endCopy(t.nothing);
+        return this.#endCopy(t.stale);
+      }
+      const { count, skipped } = result.description_placeholders || {};
+      if (result.type !== "form" || result.step_id !== "confirm" || result.last_step !== true ||
+          Object.keys(result.errors || {}).length ||
+          typeof count !== "string" || !/^[1-9]\d*$/.test(count) ||
+          typeof skipped !== "string" || !/^(?:0|[1-9]\d*)$/.test(skipped) ||
+          Number(count) + Number(skipped) !== selected.length) throw Error();
+      note.textContent = t.count + " · " + count + " — " + t.skipped + " · " + skipped;
+      const confirm = button(t.add + " · " + count, () => this.#confirm(job, handler, count));
+      actions.prepend(confirm);
+      // Announce the counts without putting keyboard focus on a write action.
+      note.tabIndex = -1;
+      note.focus();
+    } catch {
+      if (this.#active(job)) this.#endCopy(t.retry, true);
+    }
+  }
+
+  async #confirm(job, handler, count) {
+    if (!this.#active(job) || job.writing || !job.flow) return;
+    const t = this.#t;
+    job.writing = job.refresh.disabled = true;
+    job.box.replaceChildren(node("p", t.saving));
+    // Never replay or abort an uncertain write. A subsequent copy requires
+    // a new manual read, a new preview and the server's revision check.
+    job.timer = setTimeout(() => {
+      if (this.#active(job)) this.#endCopy(t.uncertain);
+    }, 20000);
+    try {
+      const result = await job.api("POST", optionsPath + "/" + job.flow, {});
+      if (!this.#active(job)) return;
+      if (result?.handler !== handler || result.flow_id !== job.flow) throw Error();
+      if (result.type === "create_entry") return this.#endCopy(t.saved + " · " + count);
+      if (result.type === "abort" && ["changed", "unavailable"].includes(result.reason)) {
+        return this.#endCopy(t.stale);
+      }
+      this.#endCopy(t.uncertain);
+    } catch {
+      if (this.#active(job)) this.#endCopy(t.uncertain);
+    }
+  }
+
+  #addComparison(output, manual) {
     const lists = Object.entries(this.#hass.states || {}).filter(([id, state]) => availableList(id, state));
     if (!lists.length) return;
     const t = this.#t;
@@ -399,7 +759,8 @@ class CityGrossAccountPanel extends HTMLElement {
       const name = names[index];
       select.add(new Option(counts.get(name) > 1 ? name + " · " + id : name, id));
     });
-    const note = node("small", t.compareHint);
+    const hint = manual ? t.manualHint : t.compareHint;
+    const note = node("small", hint);
     note.setAttribute("aria-live", "polite");
     const clear = () => output.querySelectorAll(".similar").forEach((el) => el.remove());
     const compare = button(t.compare, async () => {
@@ -425,7 +786,9 @@ class CityGrossAccountPanel extends HTMLElement {
           .filter(({ terms }) => terms.length);
         let found = false;
         for (const article of output.querySelectorAll("article")) {
-          const text = [article.querySelector("h3"), article.querySelector("p")]
+          const fields = [article.querySelector("h3")];
+          if (!manual) fields.push(article.querySelector("p"));
+          const text = fields
             .map((field) => field.textContent.split(/\b(?:gäller\s+(?:ej|inte)|exkluderar|ej på)(?=\s|$)/iu)[0]).join(" ");
           const terms = new Set(words(text));
           const variants = new Set(percentages(text.replace(/\d+(?:[.,]\d+)?\s*%\s*(?:rabatt|på(?=\s|$))/giu, "")));
@@ -435,7 +798,7 @@ class CityGrossAccountPanel extends HTMLElement {
           found = true;
           article.append(node("p", t.matches + " · " + [...new Set(names)].slice(0, 5).join(", "), "similar"));
         }
-        note.textContent = found ? t.compareHint : t.noMatch;
+        note.textContent = found ? hint : t.noMatch;
       } catch {
         clear();
         note.textContent = t.compareError;
@@ -447,14 +810,15 @@ class CityGrossAccountPanel extends HTMLElement {
     select.addEventListener("change", () => {
       clear();
       compare.disabled = !select.value;
-      note.textContent = t.compareHint;
+      note.textContent = hint;
     });
     box.append(label, select, compare, note);
     output.append(box);
   }
 
   async #read() {
-    if (!this.#pair || this.#inFlight) return;
+    if (!this.#pair || this.#inFlight || this.#copy?.writing) return;
+    this.#endCopy();
     const t = this.#t;
     const control = new AbortController();
     this.#inFlight = control;
@@ -487,7 +851,13 @@ class CityGrossAccountPanel extends HTMLElement {
       output.append(node("h2", data.state === "list" ? data.title : t.offers),
         node("time", t.last + " " + clock + " · " + t.from));
       if (data.state === "no_visible_offers") {
-        output.append(node("p", t.noVisible));
+        const note = node("p", t.otherChannels + " ");
+        const terms = node("a", t.terms);
+        terms.href = "https://www.citygross.se/kundservice/allmanna-villkor/allmanna-villkor-rabattkoder-kuponger";
+        terms.target = "_blank";
+        terms.rel = "noopener noreferrer";
+        note.append(terms);
+        output.append(node("p", t.noVisible), note);
         return;
       }
       if (data.state === "list") {
@@ -506,19 +876,9 @@ class CityGrossAccountPanel extends HTMLElement {
           items.append(li);
         }
         output.append(items);
+        this.#addCopy(output, items, data.items);
       } else {
-        for (const { title, description, expires } of data.offers) {
-          const article = node("article");
-          article.append(node("h3", title), node("p", description), node("time", t.valid + " " + expires));
-          output.append(article);
-        }
-        this.#addComparison(output);
-        // Never carry a card past midnight in Sweden, regardless of browser time zone.
-        if (clock.startsWith("23:5")) {
-          const [, minute, second] = clock.split(":").map(Number);
-          const left = ((60 - minute) * 60 - second) * 1000 - now.getMilliseconds();
-          this.#dayTimer = setTimeout(() => this.#message(t.changed), left);
-        }
+        this.#showOffers(output, data.offers);
       }
     } catch {
       if (this.#inFlight === control) this.#message(t.failed);
