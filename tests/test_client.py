@@ -86,6 +86,21 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+    async def test_optional_product_category_is_only_text(self):
+        catalog = [
+            {**product(), "id": str(i), "category": value}
+            for i, value in enumerate(
+                ("  Smör & margarin ", None, {"name": "Chips"}, 7)
+            )
+        ]
+        data = await client.fetch_offers(
+            Session(page(*catalog, product()), Reply([])), "3208"
+        )
+        self.assertEqual(
+            [o["category"] for o in data["offers"]],
+            ["Smör & margarin", "", "", "", ""],
+        )
+
     async def test_expiry_between_refreshes(self):
         item = product()
         deal = item["productStoreDetails"]["prices"]["promotions"][0]
@@ -177,6 +192,21 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["leaflet"], leaflet["link"])
         (offer,) = data["offers"]
         self.assertEqual(offer["price"], "5 för 59 kr + pant")
+        # A current price alone is not evidence of an ordinary price.
+        self.assertEqual(
+            offer["pricing"],
+            {
+                "quantity": 5,
+                "unit": "st",
+                "total": 59,
+                "limit": 2,
+                "deposit": 3,
+                "ordinary": None,
+                "saving": None,
+                "comparison": None,
+                "comparison_unit": None,
+            },
+        )
         self.assertFalse(offer["member"])
         self.assertIn("2", offer["terms"])
         self.assertEqual(offer["valid_to"], "2026-12-27")
@@ -189,6 +219,126 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(options["params"]["store"], "3208")
             self.assertNotIn("cookies", options)
             self.assertNotIn("auth", options)
+
+    async def test_bundle_saving_is_for_the_whole_offer_excluding_deposit(self):
+        item = product()
+        prices = item["productStoreDetails"]["prices"]
+        prices["ordinaryPrice"] = {"unit": "PCE", "price": 18.85}
+        promo = prices["promotions"][0]
+        promo.update(minQuantity=3, value=49.95, membersOnly=True)
+        promo["priceDetails"].update(
+            price=16.65, comparativePrice=11.1, comparativePriceUnit="LTR"
+        )
+        data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
+        (offer,) = data["offers"]
+        self.assertEqual(offer["price"], "3 för 49,95 kr + pant")
+        self.assertTrue(offer["member"])
+        self.assertEqual(
+            offer["pricing"],
+            {
+                "quantity": 3,
+                "unit": "st",
+                "total": 49.95,
+                "limit": 2,
+                "deposit": 3,
+                "ordinary": 18.85,
+                "saving": 6.6,
+                "comparison": 11.1,
+                "comparison_unit": "l",
+            },
+        )
+        self.assertNotIn("fit", offer)
+        json.dumps(data, allow_nan=False)
+
+    async def test_ordinary_price_must_be_comparable_and_higher_to_show_saving(self):
+        item = product()
+        prices = item["productStoreDetails"]["prices"]
+        promo = prices["promotions"][0]
+        promo["priceDetails"].update(comparativePrice=5, comparativePriceUnit="???")
+        for ordinary in (
+            {"price": 30},
+            {"price": 30, "unit": "KGM"},
+            {"price": "30", "unit": "PCE"},
+            {"price": 11.8, "unit": "PCE"},
+            {"price": 1, "unit": "PCE"},
+            {"price": float("inf"), "unit": "PCE"},
+            {"price": True, "unit": "PCE"},
+            "unknown",
+        ):
+            with self.subTest(ordinary=ordinary):
+                prices["ordinaryPrice"] = ordinary
+                data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
+                pricing = data["offers"][0]["pricing"]
+                self.assertIsNone(pricing["saving"])
+                self.assertIsNone(pricing["comparison"])
+                self.assertIsNone(pricing["comparison_unit"])
+                json.dumps(data, allow_nan=False)
+
+    async def test_variable_weight_price_and_saving_are_per_kilogram(self):
+        item = product()
+        item.pop("returnablePackageDepositInformation")
+        prices = item["productStoreDetails"]["prices"]
+        prices["ordinaryPrice"] = {"unit": "KGM", "price": 79.9}
+        promo = prices["promotions"][0]
+        promo.update(
+            effectType="PriceChangeAll",
+            minQuantity=1,
+            value=49.95,
+            maxAppliedPerReceipt=0,
+            priceDetails={
+                "unit": "KGM",
+                "comparativePrice": 49.95,
+                "comparativePriceUnit": "KGM",
+            },
+        )
+        data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
+        (offer,) = data["offers"]
+        self.assertEqual(offer["price"], "49,95 kr/kg")
+        self.assertEqual(
+            offer["pricing"],
+            {
+                "quantity": 1,
+                "unit": "kg",
+                "total": 49.95,
+                "limit": None,
+                "deposit": None,
+                "ordinary": 79.9,
+                "saving": 29.95,
+                "comparison": 49.95,
+                "comparison_unit": "kg",
+            },
+        )
+
+    async def test_conflicting_unit_price_and_unknown_terms(self):
+        item = product()
+        prices = item["productStoreDetails"]["prices"]
+        prices["ordinaryPrice"] = {"unit": "PCE", "price": 25}
+        promo = prices["promotions"][0]
+        promo.update(minQuantity=3, value=50)
+        promo["priceDetails"].update(price=16.67)
+        prices["promotions"].extend(
+            [
+                {**promo, "id": "coupon", "couponId": "coupon"},
+                {**promo, "id": "minimum", "minAmount": 500},
+                {**promo, "id": "limit", "maxAppliedPerReceipt": "1"},
+                {
+                    **promo,
+                    "id": "conflict",
+                    "priceDetails": {"unit": "PCE", "price": 19},
+                },
+            ]
+        )
+        data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
+        # A rounded per-item figure can differ by up to half an öre per item.
+        self.assertEqual([o["pricing"]["saving"] for o in data["offers"]], [25, None])
+
+    async def test_explicit_web_only_label_on_additional_product_image(self):
+        item = product()
+        item["images"].append({"url": "test-galler-endast-citygrossse.jpg"})
+        data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
+        (offer,) = data["offers"]
+        self.assertTrue(offer["online_only"])
+        self.assertTrue(offer["image"].endswith("/test.jpg"))
 
     async def test_both_prices_expiry_and_web_only(self):
         item = product()
