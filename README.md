@@ -13,6 +13,8 @@ Inofficiell integration för Home Assistant 2026.12 eller senare. Projektet är 
 
 ## Installation
 
+**Beta 0.4.0b1** finns som [förhandsversion](https://github.com/ironyh/ha-citygross/releases/tag/0.4.0b1). Välj den versionen i Marketplace om den visas där eller hämta betans ZIP-fil för manuell installation. Ta en säkerhetskopia först. Länken till senaste stabila utgåvan nedan går till föregående version så länge betan pågår.
+
 [![Öppna City Gross i Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=ironyh&repository=ha-citygross&category=integration)
 
 Öppna länken som administratör. Om Marketplace ber dig lägga till en egen källa ansluter du GitHub och godkänner `ironyh/ha-citygross` som **integration**. Välj **Installera** och följ anvisningarna. Du kan också lägga till `https://github.com/ironyh/ha-citygross` via länk i Marketplace.
@@ -179,7 +181,7 @@ ruff check .
 ruff format --check .
 mypy --ignore-missing-imports --follow-imports=silent custom_components/citygross
 python scripts/package.py
-python tests/ha_list.py dist/citygross-0.4.0.zip
+python tests/ha_list.py dist/citygross-0.4.0b1.zip
 npm install --no-save --ignore-scripts playwright-core@1.61.1
 npx --no-install playwright-core install chromium
 node --test tests/*.cjs
