@@ -1,4 +1,4 @@
-"""Expose the local reader's UI and code, never its private screen data."""
+"""Serve a public dashboard module and a separate admin-only reader panel."""
 
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -15,6 +15,8 @@ from homeassistant.util.hass_dict import HassKey
 BASE = Path(__file__).parent
 PANEL = "citygross-account"
 MODULE = f"/{PANEL}/account-panel.js"
+CARD = f"/{PANEL}/shopping-card.js"
+PERSONAL = f"/{PANEL}/personal-offer.js"
 READER_FILES = ("citygross_reader.py", "citygross_loopback.py", "LICENSE")
 
 
@@ -33,20 +35,33 @@ def _reader_zip() -> bytes:
 class AccountPanel:
     """Share one admin-only panel across stores, also when the UI starts late."""
 
+    version: str
     entries: set[str] = field(default_factory=set)
     ready: bool = False
     registered: bool = False
+    card_loaded: bool = False
+
+    @property
+    def card_url(self) -> str:
+        """Invalidate the browser's module cache on upgrade."""
+        return f"{CARD}?v={self.version}"
 
     async def setup_assets(self, hass: HomeAssistant, _domain: str) -> None:
         """Register static resources once, only on HA with a frontend."""
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(MODULE, str(BASE / "account-panel.js"), False)]
+            [
+                StaticPathConfig(url, str(BASE / Path(url).name), False)
+                for url in (CARD, MODULE, PERSONAL)
+            ]
         )
         hass.http.register_view(ReaderDownload(hass, self))
         self.ready = True
         await self._register(hass)
 
     async def _register(self, hass: HomeAssistant) -> None:
+        if self.ready and self.entries and not self.card_loaded:
+            frontend.add_extra_js_url(hass, self.card_url)
+            self.card_loaded = True
         if (
             not self.ready
             or not self.entries
@@ -60,7 +75,7 @@ class AccountPanel:
             webcomponent_name="citygross-account-panel",
             sidebar_title="City Gross",
             sidebar_icon="mdi:basket-outline",
-            module_url=MODULE,
+            module_url=f"{MODULE}?v={self.version}",
             require_admin=True,
         )
         self.registered = True
@@ -74,6 +89,9 @@ class AccountPanel:
     def remove(self, hass: HomeAssistant, entry_id: str) -> None:
         """Drop the sidebar entry with the last store."""
         self.entries.discard(entry_id)
+        if not self.entries and self.card_loaded:
+            frontend.remove_extra_js_url(hass, self.card_url)
+            self.card_loaded = False
         if not self.entries and self.registered:
             frontend.async_remove_panel(hass, PANEL)
             self.registered = False
