@@ -16,6 +16,7 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.loader import async_get_loaded_integration
 from homeassistant.setup import async_when_setup
 
 from .account_panel import ACCOUNT_PANEL, AccountPanel
@@ -24,6 +25,7 @@ from .client import (
     CityGrossError,
     current_catalog,
     fetch_offers,
+    next_change,
     refresh_delay,
 )
 from .const import DOMAIN, STORE
@@ -63,7 +65,9 @@ def list_store(hass: HomeAssistant, entry: CityGrossEntry) -> Store[list[dict]]:
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register response-only actions. The catalog is the only cached data."""
-    hass.data[ACCOUNT_PANEL] = AccountPanel()
+    hass.data[ACCOUNT_PANEL] = AccountPanel(
+        str(async_get_loaded_integration(hass, DOMAIN).version)
+    )
     async_when_setup(hass, "frontend", hass.data[ACCOUNT_PANEL].setup_assets)
 
     def catalog(call: ServiceCall) -> dict[str, Any]:
@@ -120,12 +124,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             and text.strip()
         ]
         public = catalog(call)
+        valid_until = next_change(public)
         matches = await hass.async_add_executor_job(
             match_items, items, public["offers"]
         )
         return {
             "store": public["store"],
             "leaflet": public["leaflet"],
+            "valid_until": valid_until.isoformat(),
             "matches": matches,
         }
 

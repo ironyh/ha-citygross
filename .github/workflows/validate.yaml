@@ -45,7 +45,7 @@ jobs:
       - run: python scripts/package.py
       - run: python tests/ha_list.py dist/citygross-*.zip
   panel:
-    name: Admin panel in Chromium
+    name: Dashboard card and admin panel in Chromium
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -57,4 +57,4 @@ jobs:
           node-version: "24"
       - run: npm install --no-save --ignore-scripts playwright-core@1.61.1
       - run: npx --no-install playwright-core install --with-deps chromium
-      - run: xvfb-run -a node --test tests/account_panel.cjs
+      - run: xvfb-run -a node --test tests/*.cjs

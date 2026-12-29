@@ -71,6 +71,8 @@ async def run(path: str) -> None:
             blocking=True,
             return_response=True,
         )
+        expected = module.client.next_change(entry.runtime_data.catalog())
+        assert datetime.fromisoformat(result["valid_until"]) == expected
         return result["matches"]
 
     try:

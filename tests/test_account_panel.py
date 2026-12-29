@@ -16,7 +16,7 @@ from custom_components.citygross import account_panel as panel
 class PanelTests(unittest.IsolatedAsyncioTestCase):
     async def test_reader_requires_admin_and_only_ships_source_and_license(self):
         hass = SimpleNamespace(async_add_executor_job=asyncio.to_thread)
-        assets = panel.AccountPanel()
+        assets = panel.AccountPanel("0.4.0")
         view = panel.ReaderDownload(hass, assets)
         self.assertTrue(view.requires_auth)
         admin = {"hass_user": SimpleNamespace(is_admin=True)}
@@ -47,18 +47,26 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             data={},
             bus=Mock(),
         )
-        mgr = panel.AccountPanel()
+        mgr = panel.AccountPanel("0.4.0")
         with (
             patch(
                 "homeassistant.components.panel_custom.async_register_panel",
                 new_callable=AsyncMock,
             ) as register,
             patch("homeassistant.components.frontend.async_remove_panel") as remove,
+            patch("homeassistant.components.frontend.add_extra_js_url") as add_js,
+            patch("homeassistant.components.frontend.remove_extra_js_url") as remove_js,
         ):
             await mgr.add(hass, "one")
             register.assert_not_awaited()
+            add_js.assert_not_called()
             await mgr.setup_assets(hass, "frontend")
             await mgr.add(hass, "two")
+            add_js.assert_called_once()
+            url = add_js.call_args.args[1]
+            self.assertTrue(url.startswith("/citygross-account/shopping-card.js?v="))
+            paths = hass.http.async_register_static_paths.call_args.args[0]
+            self.assertIn(url.split("?")[0], [p.url_path for p in paths])
             register.assert_awaited_once()
             self.assertIs(register.await_args.kwargs["require_admin"], True)
             self.assertEqual(
@@ -72,9 +80,12 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             )
             mgr.remove(hass, "one")
             remove.assert_not_called()
+            remove_js.assert_not_called()
             mgr.remove(hass, "two")
             remove.assert_called_once_with(hass, "citygross-account")
+            remove_js.assert_called_once_with(hass, url)
             await mgr.add(hass, "three")
             self.assertEqual(register.await_count, 2)
+            self.assertEqual(add_js.call_count, 2)
             hass.http.async_register_static_paths.assert_awaited_once()
             hass.http.register_view.assert_called_once()

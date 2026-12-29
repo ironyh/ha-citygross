@@ -17,6 +17,8 @@ def build() -> Path:
     files = [
         *COMPONENT.glob("*.py"),
         COMPONENT / "account-panel.js",
+        COMPONENT / "personal-offer.js",
+        COMPONENT / "shopping-card.js",
         COMPONENT / "reader/citygross_reader.py",
         COMPONENT / "reader/citygross_loopback.py",
         COMPONENT / "reader/LICENSE",
