@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 
 _ORIGIN = "https://www.citygross.se"
+_TIME_ZONE = ZoneInfo("Europe/Stockholm")
 _STORE = re.compile(r"[0-9]{4}")
 PAGE_SIZE = 250
 _MAX_PAGES = 8
@@ -28,7 +29,7 @@ class CampaignChange(CityGrossError):
 
 
 def _now() -> datetime:
-    return datetime.now(ZoneInfo("Europe/Stockholm"))
+    return datetime.now(_TIME_ZONE)
 
 
 def _missing_prices() -> CityGrossError:
@@ -232,7 +233,7 @@ async def fetch_offers(session: aiohttp.ClientSession, store: str) -> dict:
         raise CityGrossError("Invalid City Gross store number")
     seen: set[str] = set()
     offers = []
-    now = await asyncio.to_thread(_now)
+    now = _now()
     total = None
     try:
         async with asyncio.timeout(30):

@@ -76,6 +76,18 @@ def page(*items, total=None, number=0):
     )
 
 
+class ClockTests(unittest.TestCase):
+    def test_catalog_clock_reuses_stockholm_zone_after_import(self):
+        # A cache miss in ZoneInfo can read from disk on the HA event loop.
+        with patch.object(client, "ZoneInfo", side_effect=AssertionError):
+            now = client._now()
+            self.assertEqual(now.tzinfo.key, "Europe/Stockholm")
+            data = {"date": now.date().isoformat(), "offers": [], "leaflet": None}
+            client.current_catalog(data)
+            self.assertIs(client.next_change(data).tzinfo, now.tzinfo)
+            client.refresh_delay(data)
+
+
 class ClientTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(
