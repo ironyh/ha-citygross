@@ -209,6 +209,7 @@ class ShoppingCard extends HTMLElement {
   #result;
   #deadline = 0;
   #registry;
+  #offline;
 
   static getConfigElement() { return document.createElement(type + "-editor"); }
   static getStubConfig() { return {}; }
@@ -237,6 +238,7 @@ class ShoppingCard extends HTMLElement {
     window.removeEventListener("pageshow", this.#wake);
     this.#key = undefined;
     this.#registry = undefined;
+    this.#offline = undefined;
     this.#reset();
   }
 
@@ -273,17 +275,35 @@ class ShoppingCard extends HTMLElement {
     const h = this.#hass;
     const state = h?.states?.[list];
     const prices = this.#priceState(store);
+    // On reconnect HA first reports connected with the previous entity objects.
+    // Wait for the new state snapshot before calling the store service.
+    const connected = h?.connected !== false && h?.connection?.connected !== false;
+    const recovering = connected && !!this.#offline && !force;
+    if (!connected) this.#offline = { state, prices };
+    else if (force || this.#offline?.state !== state || this.#offline?.prices !== prices) {
+      this.#offline = undefined;
+    }
     const key = JSON.stringify([store, list, h?.user?.id, lang(h), state?.state, state?.last_updated,
-      state?.attributes?.friendly_name, h?.connected, prices?.state, prices?.last_updated]);
+      state?.attributes?.friendly_name, connected, !!this.#offline, prices?.state, prices?.last_updated]);
     if (this.#key === key && !force) return;
     this.#key = key;
     this.#reset();
     const t = copy[lang(h)];
     if (!list || !store) return this.#render(t.setup);
-    if (!h?.user?.id || !available(list, state) || h.connected === false) return this.#render(t.missing);
+    if (!h?.user?.id || !available(list, state) || !connected) return this.#render(t.missing);
+    if (this.#offline) {
+      // Some frontends reuse unchanged objects. A bounded fallback avoids
+      // getting stuck and still goes through the normal permission check.
+      this.#timer = setTimeout(() => this.#sync(true), 5000);
+      return this.#render(t.loading, true);
+    }
     if (["unavailable", "unknown"].includes(prices?.state)) return this.#render(t.prices);
     this.#render(t.loading, true);
-    this.#load(this.#request);
+    // Let HA replace the dashboard after a restart. Disconnect cancels this
+    // timer so only the surviving card requests the list.
+    const id = this.#request;
+    if (recovering) this.#timer = setTimeout(() => this.#load(id), 200);
+    else this.#load(id);
   }
 
   async #load(id) {

@@ -233,6 +233,52 @@ test("list changes, timeouts, permission loss and expiry cannot resurrect a prev
   assert.equal(await page.evaluate(() => localStorage.length+sessionStorage.length),0);
 });
 
+test("reconnect waits for fresh HA state before reading a list again", async t => {
+  const {page, text} = await dashboard(t);
+  const reconnect = () => page.evaluate(() => {
+    card.hass = {...hass,connected:false};
+    // HA briefly presents its old entity objects on a newly opened WebSocket.
+    card.hass = {...hass,connected:true};
+  });
+  const calls = () => page.evaluate(() => window.calls.length);
+  await reconnect();
+  assert.equal(await calls(),1);
+  assert.doesNotMatch(await text(),/kaffe/);
+  await page.evaluate(() => {
+    hass.states["todo.home"] = {...hass.states["todo.home"]};
+    card.hass = {...hass,connected:true};
+  });
+  await page.clock.fastForward(300);
+  assert.equal(await calls(),2);
+  assert.match(await text(),/kaffe/);
+  // HA may rebuild the dashboard just after delivering the new states.
+  await reconnect();
+  await page.evaluate(() => {
+    hass.states["todo.home"] = {...hass.states["todo.home"]};
+    card.hass = hass;
+    card.remove();
+    window.card = document.createElement("citygross-shopping-card");
+    card.setConfig(config);
+    card.hass = hass;
+    document.body.append(card);
+  });
+  await page.clock.fastForward(300);
+  assert.equal(await calls(),3);
+  assert.match(await text(),/kaffe/);
+  await reconnect();
+  await page.clock.fastForward(5100);
+  assert.equal(await calls(),4);
+  assert.match(await text(),/kaffe/);
+  await reconnect();
+  await page.evaluate(() => {
+    hass.states["todo.home"] = {state:"unavailable"};
+    card.hass = {...hass,connected:true};
+  });
+  await page.clock.fastForward(5100);
+  assert.equal(await calls(),4);
+  assert.doesNotMatch(await text(),/kaffe/);
+});
+
 test("the selected store can lose and regain prices while the local list stays usable", async t => {
   const {page, text} = await dashboard(t);
   await page.evaluate(() => {
@@ -248,6 +294,11 @@ test("the selected store can lose and regain prices while the local list stays u
   });
   assert.match(await text(),/kaffe/);
   const before = await page.evaluate(() => calls.length);
+  await page.evaluate(() => {
+    card.hass = {...hass,connected:false};
+    card.hass = hass;
+  });
+  assert.equal(await page.evaluate(() => calls.length),before);
   await page.evaluate(() => {
     hass.states["sensor.renamed"] = {state:"unavailable"};
     card.hass = hass;
