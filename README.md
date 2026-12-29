@@ -137,7 +137,7 @@ ruff check .
 ruff format --check .
 mypy --ignore-missing-imports --follow-imports=silent custom_components/citygross
 python scripts/package.py
-python tests/ha_list.py dist/citygross-0.3.0.zip
+python tests/ha_list.py dist/citygross-0.3.1.zip
 npm install --no-save --ignore-scripts playwright-core@1.61.1
 npx --no-install playwright-core install chromium
 node --test tests/account_panel.cjs
