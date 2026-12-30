@@ -433,6 +433,68 @@ class VisibleAppTests(unittest.TestCase):
 
 
 class DesktopScopeTests(unittest.TestCase):
+    @staticmethod
+    def _coupon_replies():
+        return [
+            b"emulator-5530 device",
+            b"CG_Trial\nOK",
+            b"1",
+            b"package:se.radx.citygross installer=com.android.vending",
+            b"foreground",
+            prio(coupon("Te"), coupon("Kaffe", "Giltig till 2026-12-28")),
+            b"foreground",
+        ]
+
+    def test_expiry_follows_stockholm_midnight_not_the_desktop_calendar(self):
+        for desktop, stockholm, expected in (
+            (date(2026, 12, 28), b"2026-12-27\r\n", ["Te", "Kaffe"]),
+            (date(2026, 12, 27), b"2026-12-28\n", ["Kaffe"]),
+        ):
+            run = Mock(side_effect=[*self._coupon_replies(), stockholm])
+            with (
+                self.subTest(desktop=desktop),
+                patch.object(reader, "date", wraps=date) as local,
+            ):
+                local.today.return_value = desktop
+                result = reader.capture(run, "CG_Trial")
+                self.assertEqual([o["title"] for o in result["offers"]], expected)
+                run.assert_called_with(
+                    "-s", "emulator-5530", "shell", "TZ=Europe/Stockholm date +%F"
+                )
+
+    def test_invalid_emulator_date_never_falls_back_to_the_desktop(self):
+        for reply in (
+            b"",
+            b"2026-12-32",
+            b"20261227",
+            b"2026-W52-7",
+            b"2026-12-27\nExtra",
+            b"2026-12-2\xff",
+        ):
+            run = Mock(side_effect=[*self._coupon_replies(), reply])
+            with self.subTest(reply=reply):
+                with self.assertRaises(reader.Unavailable) as exc:
+                    reader.capture(run, "CG_Trial")
+                self.assertEqual(str(exc.exception), "")
+
+    def test_timeout_or_revocation_before_date_read_discards_the_capture(self):
+        replies = self._coupon_replies()
+        for revoked in (False, True):
+            clock = [0] * (1 + len(replies)) + [10 if revoked else 12]
+            active = Mock(side_effect=[True] * len(replies) + [False])
+            with (
+                self.subTest(revoked=revoked),
+                patch.object(reader, "monotonic", side_effect=clock),
+                patch.object(
+                    reader.subprocess,
+                    "run",
+                    side_effect=[Mock(stdout=r) for r in replies],
+                ) as run,
+                self.assertRaises(reader.Unavailable),
+            ):
+                reader.read_emulator(Path("adb"), "CG_Trial", active)
+            self.assertEqual(run.call_count, len(replies))
+
     def test_confirm_foreground_before_and_after_each_read(self):
         requests = []
         focused = [b"foreground", b"foreground"]
@@ -450,6 +512,8 @@ class DesktopScopeTests(unittest.TestCase):
                 return b"package:se.radx.citygross  installer=com.android.vending"
             if args[2:] == ("shell", reader.FOCUS):
                 return focused.pop(0)
+            if args[2:] == ("shell", "TZ=Europe/Stockholm date +%F"):
+                return b"2026-12-27"
             self.assertEqual(args[2:], ("exec-out", "uiautomator", "dump", "/dev/tty"))
             return (
                 shopping(node("Frukt"), product("Apelsin"))
@@ -460,11 +524,12 @@ class DesktopScopeTests(unittest.TestCase):
             reader.capture(run, "CG_Trial")["items"],
             [item("Apelsin", False)],
         )
-        self.assertEqual(len(requests), 7)
+        self.assertEqual(len(requests), 8)
         focused.extend([b"foreground", b""])
         with self.assertRaises(reader.Unavailable):
             reader.capture(run, "CG_Trial")
         self.assertFalse(focused)
+        self.assertEqual(requests[-1][2:], ("shell", reader.FOCUS))
 
     def test_emulator_only_even_when_other_devices_exist(self):
         for devices in [

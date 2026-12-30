@@ -307,7 +307,16 @@ def capture(run: Callable[..., bytes], avd: str) -> dict:
     raw = call("exec-out", "uiautomator", "dump", "/dev/tty")
     if call("shell", FOCUS) != b"foreground":
         raise Unavailable
-    return read_view(raw, date.today())
+    # Use Android's time zone database even on desktops without tzdata.
+    # Read after capture so a slow screen dump can cross Swedish midnight.
+    stamp = call("shell", "TZ=Europe/Stockholm date +%F")
+    if not re.fullmatch(rb"[0-9]{4}-[0-9]{2}-[0-9]{2}", stamp):
+        raise Unavailable
+    try:
+        today = date.fromisoformat(stamp.decode("ascii"))
+    except ValueError:
+        raise Unavailable from None
+    return read_view(raw, today)
 
 
 def read_emulator(adb: Path, avd: str, active: Callable[[], bool]) -> dict:
