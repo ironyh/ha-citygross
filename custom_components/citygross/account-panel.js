@@ -1,4 +1,4 @@
-// Manual, one-view reads. Copying items to HA requires a separate review.
+// Each read is manual. Comparing two views stays local. Copying to HA is separate.
 import { personalOffer } from "./personal-offer.js";
 
 const translations = {
@@ -13,28 +13,42 @@ const translations = {
     insecure: "Öppna Home Assistant med HTTPS eller via localhost på läsarens dator.",
     download: "Hämta läsaren", install: "Packa upp filen på samma dator som webbläsaren och Android-emulatorn.",
     run: "Kör kommandot i den uppackade mappen. Byt ut NAMN mot emulatorns namn.",
-    avd: "NAMN", open: "Öppna en lista i City Gross-appen. För personliga rabatter, välj butik och dra nedåt på appens startsida för att uppdatera.",
+    avd: "NAMN", open: "Öppna en lista under Inköpslistor så att varorna syns. För personliga rabatter, välj Startsida längst ned till vänster i appen. Kontrollera butik och dra nedåt för att uppdatera.",
     label: "Kopplingskod", hint: "Använd bara den tillfälliga koden från läsaren på datorn. Logga in hos City Gross i appen.",
     connect: "Läs öppen vy", read: "Läs igen", close: "Koppla från",
     closeError: "Vyn är rensad. Stäng läsaren med Ctrl+C i terminalen eftersom frånkopplingen inte kunde bekräftas.",
     privacy: "Bara synliga rader visas. Vyn kan vara ofullständig. Inget synkas med ditt konto. Anslutningen varar högst tio minuter.",
     downloadError: "Läsaren kunde inte hämtas. Kontrollera din behörighet i Home Assistant och försök igen.",
     invalid: "Kontrollera kopplingskoden. Kopiera hela koden från läsaren, inklusive punkten.",
-    unavailable: "Vyn kunde inte läsas. Kontrollera att du är inloggad och har valt butik. Visa en öppen lista eller ett helt personligt rabattkort på startsidan och försök igen.",
+    unavailable: "Vyn kunde inte läsas. Kontrollera inloggning och butik. Öppna en lista under Inköpslistor eller visa ett helt personligt rabattkort på Startsida. Fliken Erbjudanden visar butikens kampanjer.",
     denied: "Läsaren avvisade anslutningen. Starta om läsaren och använd den nya kopplingskoden.",
     failed: "Ingen kontakt med läsaren. Kontrollera att den körs på den här datorn och att webbläsaren tillåter lokal åtkomst. Försök igen.",
     expired: "Anslutningen har gått ut. Starta läsaren på nytt för att läsa igen.",
     busy: "Läsaren är upptagen. Vänta ett ögonblick och försök igen.",
     loading: "Läser öppen vy…", last: "Senast läst", from: "Från appen", offers: "Personliga rabatter",
     checked: "Avbockad", openItem: "Öppen", unknown: "Status okänd", valid: "Giltig till",
-    noVisible: "Inga personliga rabattkort syntes i den öppna vyn. Kontot kan ändå ha rabatter. Kontrollera butik och dra nedåt på appens startsida för att uppdatera. Välj sedan Läs igen.",
-    repeated: "Samma varunamn syns som både öppet och avbockat. Om det ser fel ut, öppna listan på nytt i City Gross och välj Läs igen.",
+    noVisible: "Inga personliga rabattkort syntes i den öppna vyn. Kontot kan ändå ha rabatter.",
+    retryCards: "Kontrollera butik och dra nedåt på appens startsida för att uppdatera. Välj sedan Läs igen.",
+    repeated: "Samma varunamn syns med olika status. De raderna utelämnas. Öppna listan på nytt i City Gross och välj Läs igen om det ser fel ut.",
+    appCompare: "Jämför med appens rabatter", appStep: "Steg 2 av 2 · Personliga rabatter",
+    appCount: "Öppna rader i jämförelsen",
+    appNext: "Välj Startsida längst ned till vänster i City Gross. Dra nedåt för att uppdatera och visa de personliga rabattkorten. Låt den här fliken vara synlig.",
+    appPrivacy: "Bara synliga, entydigt öppna rader jämförs. Uppgifterna stannar i fliken i högst tre minuter från listläsningen. Inget läggs till i HA.",
+    appConfirm: "Jag har kontrollerat att kontot och butiken är samma.",
+    appRead: "Läs rabatter och jämför", appCancel: "Avbryt och rensa", appClear: "Rensa jämförelsen",
+    appMatches: "Liknande text i applistan", appCleared: "Jämförelsen är rensad.",
+    appExpired: "Läs applistan igen för en aktuell jämförelse.",
+    wrongView: "Visa appens personliga rabatter vid den andra läsningen.",
+    appRestart: "Jämförelsen är rensad. Börja om med applistan.",
+    appResult: "Jämförelse med applistan · Beta",
+    appMissing: "Ingen liknande öppen vara i applistan.",
+    appHint: "Kontrollera sort, mängd och villkor i appen. Liknande namn betyder inte att rabatten gäller.",
     copy: "Kopiera öppna varor", target: "City Gross-lista i Home Assistant", store: "Välj butik",
     finding: "Hämtar butiker från Home Assistant…", noStore: "Det finns ingen tillgänglig City Gross-lista i Home Assistant.",
     chooseItems: "Välj varor", all: "Välj alla", selected: "Valda rader", review: "Granska urvalet",
     destination: "Till", row: "rad",
     excluded: "Avbockade, oklara och ogiltiga rader har utelämnats.",
-    noEligible: "Det finns inga entydigt öppna varor att kopiera.",
+    noEligible: "Det finns inga entydigt öppna varor att jämföra eller kopiera.",
     duplicates: "Lika rader räknas var för sig. Välj bara de exemplar du vill ha.",
     tooLarge: "Urvalet är för stort. Välj färre varor.",
     local: "Ditt urval finns bara i webbläsaren. När du förhandsgranskar skickas de valda varornas namn, mängd och enhet till Home Assistant. Appens lista ändras aldrig.",
@@ -63,28 +77,42 @@ const translations = {
     insecure: "Open Home Assistant over HTTPS or via localhost on the computer running the reader.",
     download: "Download reader", install: "Extract the ZIP on the same computer as the browser and Android emulator.",
     run: "Run this command in the extracted folder. Replace NAME with the emulator name.",
-    avd: "NAME", open: "Open a list in the City Gross app. For personal discounts, select your store and pull down on the app home screen to refresh.",
+    avd: "NAME", open: "Open a list under Inköpslistor so the items are visible. For personal discounts, tap Startsida at the bottom left of the app. Check your store and pull down to refresh.",
     label: "Pairing code", hint: "Use only the temporary code from the reader on your computer. Sign in to City Gross in the app.",
     connect: "Read open view", read: "Read again", close: "Disconnect",
     closeError: "View cleared. The reader did not confirm disconnection. Stop it with Ctrl+C in the terminal.",
     privacy: "Only visible rows are shown. The view may be incomplete. No account sync. The connection lasts up to ten minutes.",
     downloadError: "Could not download the reader. Check your Home Assistant privileges and try again.",
     invalid: "Check the pairing code. Copy the entire code from the reader including the period.",
-    unavailable: "Could not read the view. Check that you are signed in and have chosen a store. Show an open list or an entire personal discount card on the home screen and try again.",
+    unavailable: "Could not read the view. Check your sign-in and store. Open a list under Inköpslistor or show an entire personal discount card on Startsida. The Erbjudanden tab shows store promotions.",
     denied: "The reader denied access. Restart it and use the new pairing code.",
     failed: "Cannot connect to the reader. Check that it is running on this computer and that the browser allows local access. Try again.",
     expired: "Connection expired. Restart the reader to read again.",
     busy: "The reader is busy. Wait a moment and try again.",
     loading: "Reading open view…", last: "Last read", from: "From the app", offers: "Personal discounts",
     checked: "Completed", openItem: "Open", unknown: "Status unknown", valid: "Valid through",
-    noVisible: "No personal discount cards were visible in this view. Your account may still have offers. Check the store and pull down on the app home screen to refresh. Then select Read again.",
-    repeated: "The same item name appears as both open and completed. If this looks wrong, reopen the list in City Gross and select Read again.",
+    noVisible: "No personal discount cards were visible in this view. Your account may still have offers.",
+    retryCards: "Check the store and pull down on the app home screen to refresh. Then select Read again.",
+    repeated: "The same item name appears with different statuses. These rows are excluded. If this looks wrong, reopen the list in City Gross and select Read again.",
+    appCompare: "Compare with app discounts", appStep: "Step 2 of 2 · Personal discounts",
+    appCount: "Open rows to compare",
+    appNext: "Tap Startsida at the bottom left of the City Gross app. Pull down to refresh and show your personal discount cards. Keep this tab visible.",
+    appPrivacy: "Only clearly open, visible items are compared. Details stay in this tab for up to three minutes from the list read. Nothing is added to HA.",
+    appConfirm: "I checked that the account and store are the same.",
+    appRead: "Read discounts and compare", appCancel: "Cancel and clear", appClear: "Clear comparison",
+    appMatches: "Similar text in your app list", appCleared: "Comparison cleared.",
+    appExpired: "Read the app list again for a current comparison.",
+    wrongView: "Show personal discounts on the second read.",
+    appRestart: "Comparison cleared. Start again with the app list.",
+    appResult: "App list comparison · Beta",
+    appMissing: "No similar open item in the app list.",
+    appHint: "Check the variety, amount and terms in the app. A similar name does not guarantee eligibility.",
     copy: "Copy open items", target: "City Gross list in Home Assistant", store: "Choose a store",
     finding: "Getting stores from Home Assistant…", noStore: "No City Gross list is available in Home Assistant.",
     chooseItems: "Choose items", all: "Select all", selected: "Selected rows", review: "Review selection",
     destination: "To", row: "row",
     excluded: "Completed, ambiguous and invalid rows have been left out.",
-    noEligible: "No items are clearly marked as open and ready to copy.",
+    noEligible: "No clearly open items to compare or copy.",
     duplicates: "Matching rows count separately. Select only the copies you want.",
     tooLarge: "The selection is too large. Choose fewer items.",
     local: "Your selection is still in this browser. Previewing sends the selected names, quantities and units to Home Assistant. The list in the app stays unchanged.",
@@ -165,6 +193,9 @@ const style = `
   .copy input { min-height:20px; width:20px; flex:none; margin:0; accent-color:var(--primary-color,#0076a1); }
   .copy strong { display:block; margin-top:12px; }
   .copy select { min-width:0; }
+  .app-step { margin-top:12px; }
+  .app-step p { margin:12px 0; }
+  .app-step label { margin:8px 0; }
   .copy .summary li { padding:6px 0; }
   details { margin-bottom:20px; border-bottom:1px solid var(--divider-color,#d7e0e2); }
   details[open] { padding-bottom:16px; }
@@ -228,14 +259,14 @@ function availableList(id, state) {
   return /^todo\.[a-z0-9_]+$/.test(id) && state && !["unknown", "unavailable"].includes(state.state);
 }
 
+const itemKey = (item) => item.name.normalize("NFC").trim().replace(/\s+/gu, " ").toLocaleLowerCase("sv-SE");
+
 // Never infer an open item from an unknown section or a conflicting label.
 // Retain individual copies so HA can match their multiplicity on a later read.
-function copyRows(items) {
-  const key = (item) => item.name.normalize("NFC").trim().replace(/\s+/gu, " ").toLocaleLowerCase("sv-SE");
-  const unclear = new Set(items.filter((item) => item.checked !== false).map(key));
+function openRows(items, unclear) {
   const rows = [];
   items.forEach((item, index) => {
-    if (item.checked !== false || unclear.has(key(item))) return;
+    if (item.checked !== false || unclear.has(itemKey(item))) return;
     const name = item.name.trim();
     const amount = item.quantity + " " + item.unit;
     const summary = amount + " " + name;
@@ -279,6 +310,37 @@ function percentages(value) {
   return Array.from(found, ([, n]) => Number(n.replace(",", ".")));
 }
 
+// The panel never keeps a view for more than ten minutes. Swedish daylight
+// saving transitions cannot occur during the last ten minutes of the day.
+function midnightLimit(start) {
+  const now = new Date(start);
+  const clock = stockholm.format(now).split(" ")[1];
+  if (!clock.startsWith("23:5")) return Infinity;
+  const [, minute, second] = clock.split(":").map(Number);
+  return start + ((60 - minute) * 60 - second) * 1000 - now.getMilliseconds();
+}
+
+function showMatches(output, summaries, label, manual = false) {
+  const open = summaries.map((summary) => ({ summary, terms: words(summary), variants: percentages(summary) }))
+    .filter(({ terms }) => terms.length);
+  let found = false;
+  for (const article of output.querySelectorAll("article")) {
+    const fields = [article.querySelector("h3")];
+    if (!manual) fields.push(article.querySelector("p"));
+    const text = fields
+      .map((field) => field.textContent.split(/\b(?:gäller\s+(?:ej|inte)|exkluderar|ej på)(?=\s|$)/iu)[0]).join(" ");
+    const terms = new Set(words(text));
+    const variants = new Set(percentages(text.replace(/\d+(?:[.,]\d+)?\s*%\s*(?:rabatt|på(?=\s|$))/giu, "")));
+    const names = open.filter((item) => item.terms.every((word) => terms.has(word)) &&
+      item.variants.every((n) => variants.has(n))).map((item) => item.summary);
+    if (!names.length) continue;
+    found = true;
+    const extra = names.length > 5 ? " · +" + (names.length - 5) : "";
+    article.append(node("p", label + " · " + names.slice(0, 5).join(", ") + extra, "similar"));
+  }
+  return found;
+}
+
 function request(pair, operation, signal) {
   return fetch("http://127.0.0.1:" + pair.port + "/" + operation, {
     method: "POST", headers: { Authorization: "Bearer " + pair.key },
@@ -300,6 +362,7 @@ class CityGrossAccountPanel extends HTMLElement {
   #main;
   #section;
   #copy;
+  #app;
   #manual = false;
 
   constructor() {
@@ -350,7 +413,7 @@ class CityGrossAccountPanel extends HTMLElement {
 
   #leave = () => this.#stop();
   #visibility = () => {
-    if (this.#manual && document.hidden) this.#stop();
+    if ((this.#manual || this.#app) && document.hidden) this.#stop();
     else if (Date.now() >= this.#deadline) this.#stop(this.#t.expired);
   };
   #checkLocation = () => {
@@ -360,6 +423,7 @@ class CityGrossAccountPanel extends HTMLElement {
   #stop(reason, revoke = true, manual = false) {
     if (this.#copy?.writing && this.#user) reason = [reason, this.#t.uncertain].filter(Boolean).join(" ");
     this.#endCopy();
+    this.#clearApp();
     this.#manual = false;
     clearTimeout(this.#timer);
     this.#timer = undefined;
@@ -469,23 +533,35 @@ class CityGrossAccountPanel extends HTMLElement {
     this.scrollTop = 0;
   }
 
-  #showOffers(output, offers, manual = false) {
+  #showOffers(output, offers, manual = false, app = null) {
     for (const { title, description, expires } of offers) {
       const article = node("article");
       article.append(node("h3", title), node("p", description), node("time", this.#t.valid + " " + expires));
       output.append(article);
     }
+    if (app) {
+      const t = this.#t;
+      const found = showMatches(output, app.summaries, t.appMatches);
+      app.summaries.length = 0;
+      if (found) {
+        for (const card of output.querySelectorAll("article")) {
+          if (!card.querySelector(".similar")) card.append(node("small", t.appMissing));
+        }
+      }
+      const result = node("div", "", "compare");
+      result.append(node("p", found ? t.appHint : t.noMatch),
+        button(t.appClear, () => this.#clearApp(t.appCleared), "secondary"));
+      output.append(result);
+      app.shown = true;
+      return;
+    }
     this.#addComparison(output, manual);
-    // Both reader and manual views last at most ten minutes.
-    const now = new Date();
-    const clock = stockholm.format(now).split(" ")[1];
-    if (clock.startsWith("23:5")) {
-      const [, minute, second] = clock.split(":").map(Number);
-      const left = ((60 - minute) * 60 - second) * 1000 - now.getMilliseconds();
+    const end = midnightLimit(Date.now());
+    if (Number.isFinite(end)) {
       this.#dayTimer = setTimeout(() => {
         if (manual) this.#stop(this.#t.manualEnd);
         else this.#message(this.#t.changed);
-      }, left);
+      }, end - Date.now());
     }
   }
 
@@ -527,16 +603,68 @@ class CityGrossAccountPanel extends HTMLElement {
     return message;
   }
 
-  #addCopy(output, source, items) {
-    if (typeof this.#hass.callApi !== "function") return;
+  #clearApp(reason) {
+    const app = this.#app;
+    if (!app) return;
+    this.#app = undefined;
+    clearTimeout(app.timer);
+    app.summaries.length = 0;
+    this.#inFlight?.abort();
+    this.#inFlight = undefined;
+    const refresh = this.#section.querySelector("button");
+    refresh.disabled = refresh.hidden = false;
+    if (reason) {
+      this.#message(reason, false);
+      refresh.focus();
+    }
+  }
+
+  #prepareApp(summaries, readAt) {
+    if (!this.#sameAdmin()) return;
     const t = this.#t;
-    const rows = copyRows(items);
+    const until = Math.min(this.#deadline, readAt + 180000, midnightLimit(readAt));
+    if (document.hidden || Date.now() >= until) return this.#message(t.appExpired);
+    const app = this.#app = { summaries, until };
+    app.timer = setTimeout(() => {
+      if (this.#app === app) this.#clearApp(t.appExpired);
+    }, until - Date.now());
+    this.#section.querySelector("button").hidden = true;
+    const output = this.#message("", false);
+    const step = node("div", "", "copy app-step");
+    const label = node("label");
+    const check = node("input");
+    check.type = "checkbox";
+    label.append(check, node("span", t.appConfirm));
+    const actions = node("div", "", "actions");
+    const compare = button(t.appRead, () => {
+      if (check.checked && this.#app === app && compare.isConnected) this.#read(app);
+    });
+    compare.disabled = true;
+    check.addEventListener("change", () => { compare.disabled = !check.checked; });
+    actions.append(compare, button(t.appCancel, () => this.#clearApp(t.appCleared), "secondary"));
+    step.append(node("strong", t.appCount + " · " + summaries.length), node("p", t.appNext),
+      node("small", t.appPrivacy), label, actions);
+    output.append(node("h2", t.appStep), step);
+    check.focus();
+  }
+
+  #listActions(output, source, rows, total, readAt) {
+    const t = this.#t;
     if (!rows.length) {
       output.append(node("small", t.noEligible));
       return;
     }
     const box = node("div", "", "copy");
-    const start = button(t.copy, () => {
+    const start = node("div", "", "actions");
+    start.append(button(t.appCompare, () => {
+      if (start.isConnected && !this.#inFlight && !this.#copy) {
+        this.#prepareApp(rows.map((row) => row.summary), readAt);
+      }
+    }));
+    box.append(start);
+    source.before(box);
+    if (typeof this.#hass.callApi !== "function") return;
+    start.append(button(t.copy, () => {
       if (this.#copy || !start.isConnected) return;
       const job = this.#copy = {
         box, source, start, api: this.#hass.callApi.bind(this.#hass),
@@ -548,18 +676,20 @@ class CityGrossAccountPanel extends HTMLElement {
       }, "secondary");
       source.hidden = true;
       box.replaceChildren(node("p", t.finding), job.cancel);
-      this.#choose(job, rows, items.length);
-    }, "secondary");
-    box.append(start);
-    source.before(box);
+      this.#choose(job, rows, total);
+    }, "secondary"));
+  }
+
+  #sameAdmin() {
+    const user = this.#hass?.user;
+    if (this.#user && user?.is_admin && user.id === this.#user) return true;
+    // Apply the usual teardown even if the user object changed in place.
+    this.hass = this.#hass;
+    return false;
   }
 
   #active(job) {
-    if (this.#copy !== job || !job.box.isConnected) return false;
-    if (!this.#hass.user?.is_admin || this.#hass.user.id !== this.#user) {
-      this.#stop(this.#t.admin);
-      return false;
-    }
+    if (this.#copy !== job || !job.box.isConnected || !this.#sameAdmin()) return false;
     if (Date.now() >= this.#deadline) {
       this.#stop(this.#t.expired);
       return false;
@@ -782,22 +912,8 @@ class CityGrossAccountPanel extends HTMLElement {
         const rows = result?.response?.[id]?.items;
         if (!Array.isArray(rows) || !availableList(id, this.#hass.states[id])) throw Error();
         const open = rows.filter((item) => item?.status === "needs_action" && safeText(item.summary))
-          .map(({ summary }) => ({ summary, terms: words(summary), variants: percentages(summary) }))
-          .filter(({ terms }) => terms.length);
-        let found = false;
-        for (const article of output.querySelectorAll("article")) {
-          const fields = [article.querySelector("h3")];
-          if (!manual) fields.push(article.querySelector("p"));
-          const text = fields
-            .map((field) => field.textContent.split(/\b(?:gäller\s+(?:ej|inte)|exkluderar|ej på)(?=\s|$)/iu)[0]).join(" ");
-          const terms = new Set(words(text));
-          const variants = new Set(percentages(text.replace(/\d+(?:[.,]\d+)?\s*%\s*(?:rabatt|på(?=\s|$))/giu, "")));
-          const names = open.filter((item) => item.terms.every((word) => terms.has(word)) &&
-            item.variants.every((n) => variants.has(n))).map((item) => item.summary);
-          if (!names.length) continue;
-          found = true;
-          article.append(node("p", t.matches + " · " + [...new Set(names)].slice(0, 5).join(", "), "similar"));
-        }
+          .map(({ summary }) => summary);
+        const found = showMatches(output, [...new Set(open)], t.matches, manual);
         note.textContent = found ? hint : t.noMatch;
       } catch {
         clear();
@@ -816,8 +932,12 @@ class CityGrossAccountPanel extends HTMLElement {
     output.append(box);
   }
 
-  async #read() {
-    if (!this.#pair || this.#inFlight || this.#copy?.writing) return;
+  async #read(app = null) {
+    if (!this.#pair || this.#inFlight || this.#copy?.writing || !this.#sameAdmin()) return;
+    if (this.#app && this.#app !== app) return;
+    if (app && (this.#app !== app || document.hidden || Date.now() >= app.until)) {
+      return this.#clearApp(this.#t.appExpired);
+    }
     this.#endCopy();
     const t = this.#t;
     const control = new AbortController();
@@ -825,12 +945,19 @@ class CityGrossAccountPanel extends HTMLElement {
     clearTimeout(this.#dayTimer);
     const refresh = this.#section.querySelector("button");
     refresh.disabled = true;
-    this.#message(t.loading, false);
+    const loading = this.#message(t.loading, false);
+    if (app) {
+      const actions = node("div", "", "actions app-step");
+      actions.append(button(t.appCancel, () => {
+        if (this.#app === app) this.#clearApp(t.appCleared);
+      }, "secondary"));
+      loading.append(actions);
+    }
     const timer = setTimeout(() => control.abort(), 15000);
     const start = Date.now();
     try {
       const response = await request(this.#pair, "read", control.signal);
-      if (this.#inFlight !== control) return;
+      if (this.#inFlight !== control || !this.#sameAdmin()) return;
       if (response.status === 403) return this.#stop(t.denied, false);
       const lifetime = Number(response.headers.get("X-Reader-Lifetime-Ms"));
       if (!Number.isInteger(lifetime) || lifetime > 600000 || start + lifetime <= Date.now()) {
@@ -842,13 +969,16 @@ class CityGrossAccountPanel extends HTMLElement {
       if (response.status !== 200 || !/^application\/json(?:;|$)/i.test(response.headers.get("content-type")) ||
           !Number.isInteger(size) || size < 1 || size > 256 * 1024) return this.#message(t.unavailable);
       const data = await response.json();
-      if (this.#inFlight !== control) return;
+      if (this.#inFlight !== control || !this.#sameAdmin()) return;
       if (Date.now() >= this.#deadline) return this.#stop(t.expired);
+      if (app && (document.hidden || Date.now() >= app.until)) return this.#clearApp(t.appExpired);
       const now = new Date();
       const [today, clock] = stockholm.format(now).split(" ");
       if (!validView(data, today)) return this.#message(t.unavailable);
+      if (app && data.state === "list") return this.#message(t.wrongView);
       const output = this.#message("", false);
-      output.append(node("h2", data.state === "list" ? data.title : t.offers),
+      const heading = app && data.state === "offers" ? t.appResult : t.offers;
+      output.append(node("h2", data.state === "list" ? data.title : heading),
         node("time", t.last + " " + clock + " · " + t.from));
       if (data.state === "no_visible_offers") {
         const note = node("p", t.otherChannels + " ");
@@ -857,14 +987,14 @@ class CityGrossAccountPanel extends HTMLElement {
         terms.target = "_blank";
         terms.rel = "noopener noreferrer";
         note.append(terms);
-        output.append(node("p", t.noVisible), note);
+        output.append(node("p", app ? t.noVisible : t.noVisible + " " + t.retryCards), note);
         return;
       }
       if (data.state === "list") {
         // The app may briefly retain the previous row's name after moving a
         // checked item. Identical names are also valid, so preserve both rows.
-        const open = new Set(data.items.filter((item) => item.checked === false).map((item) => item.name));
-        if (data.items.some((item) => item.checked && open.has(item.name))) {
+        const unclear = new Set(data.items.filter((item) => item.checked !== false).map(itemKey));
+        if (data.items.some((item) => item.checked === false && unclear.has(itemKey(item)))) {
           output.append(node("p", t.repeated));
         }
         const items = node("ul");
@@ -876,9 +1006,9 @@ class CityGrossAccountPanel extends HTMLElement {
           items.append(li);
         }
         output.append(items);
-        this.#addCopy(output, items, data.items);
+        this.#listActions(output, items, openRows(data.items, unclear), data.items.length, start);
       } else {
-        this.#showOffers(output, data.offers);
+        this.#showOffers(output, data.offers, false, app);
       }
     } catch {
       if (this.#inFlight === control) this.#message(t.failed);
@@ -887,6 +1017,10 @@ class CityGrossAccountPanel extends HTMLElement {
       if (this.#inFlight === control) {
         this.#inFlight = undefined;
         refresh.disabled = false;
+        if (app && !app.shown) {
+          this.#section.querySelector(":scope > [role]")?.append(node("p", t.appRestart));
+          this.#clearApp();
+        }
       }
     }
   }

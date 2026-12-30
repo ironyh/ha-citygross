@@ -6,6 +6,7 @@ Jämför din inköpslista med veckans webberbjudanden hos City Gross. Välj en e
 - Lägg till **City Gross** på kontrollpanelen. Se upp till fem förslag per öppen vara, förpackning, villkor och möjlig besparing.
 - Jämför en egen varurabatt med öppna varor i webbläsaren. Du behöver varken dela rabattkoden eller installera en emulator för att skriva in rabatten själv.
 - Kopiera en delad inköpslista eller välj enstaka öppna varor från en synlig appvy. Granska importen och behåll befintliga avbockningar.
+- Jämför en öppen lista i appen med synliga personliga rabattkort utan att kopiera varorna till HA. Den här betafunktionen kräver en Android-emulator.
 
 Inofficiell integration för Home Assistant 2026.12 eller senare. Projektet är fristående från City Gross. [English summary](#english) · [MIT-licens](LICENSE)
 
@@ -123,20 +124,41 @@ Den frivilliga administratörspanelen visar en ögonblicksbild av en öppen appv
 
 Du behöver en betrodd dator med Python 3.11 eller senare, Android SDK Platform Tools och en separat Android-emulator med Google Play. Kör en enda emulator. Använd [City Gross från Google Play](https://play.google.com/store/apps/details?id=se.radx.citygross). Läsaren väljer aldrig en fysisk telefon. Öppna HA på samma dator via HTTPS eller med en lokal adress som `http://127.0.0.1:8123`.
 
-1. Logga själv in i appen. Öppna en inköpslista så att varorna syns. För **Personliga rabatter** väljer du butik i appen och drar nedåt på startsidan för att uppdatera. Visa hela rabattkortet om det finns. Appens butiksval är fristående från HA:s.
+1. Logga själv in i appen. Välj **Inköpslistor** och öppna en lista så att varorna syns. För **Personliga rabatter** väljer du **Startsida** längst ned till vänster. Kontrollera butik, dra nedåt för att uppdatera och visa hela rabattkortet om det finns. Fliken **Erbjudanden** visar butikens kampanjer, däribland allmänna PRIO-priser. Appens butiksval är fristående från HA:s.
 2. Öppna **City Gross** i HA:s sidomeny, välj **Hämta läsaren** och packa upp zip-filen på datorn. Granska filerna innan du kör dem. Kör kommandot som panelen visar i den uppackade mappen. Byt ut `NAMN` mot emulatorns namn. Vid behov anger du den absoluta sökvägen till Android SDK:s `adb` med `--adb`.
 3. Ange läsarens tillfälliga kopplingskod i panelen och välj **Läs öppen vy**. Dela aldrig koden. Webbläsaren kan fråga om åtkomst till datorns lokala nätverk. Använd bara din egen betrodda HA-adress.
-4. För en lista kan du välja **Kopiera öppna varor**. Välj målbutik i HA, markera varorna och tryck på **Granska urvalet**. Avbockade varor och varor med oklar eller motstridig status kan inte väljas.
-5. **Förhandsgranska i Home Assistant** skickar de valda varornas namn, mängd och enhet till HA. Kontrollera hur många rader som är nya respektive redan finns. Först **Lägg till** sparar dem i butikens lokala HA-lista. Om listan ändrats sedan förhandsgranskningen behöver du göra om urvalet.
-6. För rabattkort kan du välja en HA-lista och trycka på **Jämför med öppna varor**. Webbläsaren hämtar öppna rader från den valda listan och söker efter varunamn på korten. Ett liknande namn räcker inte för att avgöra om rabatten gäller rätt vara. En rabatt på hela köpet kan sakna varunamn.
-7. Byter du vy, rullar eller ändrar något i appen behöver du välja **Läs igen**. Kontrollera alltid datum, butik och villkor i appen. En okänd vy, ett saknat kort eller en avbruten läsning ger inget antal. En vara utan tydlig avbockningsstatus får **Status okänd**.
-8. Välj **Koppla från** när du är klar. Om läsaren fortfarande körs avslutar du den med **Ctrl+C**. Koden slutar fungera efter högst tio minuter. Frånkoppling påverkar inte din inloggning i City Gross.
+4. Välj ett av alternativen nedan. Om du byter vy, rullar eller ändrar något i appen behöver du läsa vyn på nytt. En okänd vy, ett saknat kort eller en avbruten läsning ger inget antal.
+5. Välj **Koppla från** när du är klar. Om läsaren fortfarande körs avslutar du den med **Ctrl+C**. Koden slutar fungera efter högst tio minuter. Frånkoppling påverkar inte din inloggning i City Gross.
+
+### Jämför applistan med appens rabatter
+
+1. Läs en öppen lista och välj **Jämför med appens rabatter**. Panelen behåller bara mängd, enhet och varunamn för synliga, entydigt öppna rader. Låt fliken vara synlig bredvid emulatorn.
+2. Visa de personliga rabattkorten på appens startsida. Kontrollera själv att du har samma konto och butik som vid listläsningen. Panelen kan inte kontrollera det åt dig. Kryssa i rutan och välj **Läs rabatter och jämför**.
+3. Läs förslagen under varje kort. Liknande ord garanterar inte att rabatten gäller. Kontrollera sort, mängd, datum och villkor i appen. En rabatt på hela köpet kan sakna varunamn.
+
+Jämförelsen sker i fliken utan att något läggs till i HA. **Avbryt och rensa** eller **Rensa jämförelsen** tar bort uppgifterna. De försvinner också om den andra läsningen misslyckas, fliken döljs, kopplingen upphör eller ett nytt dygn börjar i Sverige. Gränsen är tre minuter från första läsningen. Börja då om med listan. Hämta den senaste läsaren efter uppdatering så att giltighetsdagen kontrolleras med svensk tid även på en dator i en annan tidszon.
+
+![Havredryck och kaffe har liknande öppna varor i applistan. Äggen är redan avbockade.](docs/jamforelse.png)
+
+*Exempel från Home Assistant med en simulerad lista och påhittade personliga rabatter.*
+
+### Jämför rabattkort med en HA-lista
+
+Läs rabattkorten direkt, välj en HA-lista och tryck på **Jämför med öppna varor**. Webbläsaren hämtar öppna rader från den valda listan och söker efter varunamn på korten.
+
+### Kopiera valda varor till HA
+
+Läs listan och välj **Kopiera öppna varor**. Välj målbutik i HA, markera varorna och tryck på **Granska urvalet**. Avbockade varor och varor med oklar eller motstridig status kan inte väljas.
+
+**Förhandsgranska i Home Assistant** skickar de valda varornas namn, mängd och enhet till HA. Kontrollera hur många rader som är nya respektive redan finns. Först **Lägg till** sparar dem i butikens lokala HA-lista. Om listan ändrats sedan förhandsgranskningen behöver du göra om urvalet.
 
 ![Granskning av tre öppna testvaror före bekräftelse i HA](docs/forhandsgranskning.png)
 
 *Förhandsgranskning i en separat HA-installation med simulerad appvy.*
 
-**Om samma namn visas två gånger efter avbockning** kan appen visa ett gammalt namn på en rad. Öppna listan på nytt i City Gross och välj **Läs igen**. Panelen behåller båda raderna och varnar om samma namn syns som både öppet och avbockat.
+### Om något saknas
+
+**Om samma namn visas två gånger efter avbockning** kan appen visa ett gammalt namn på en rad. Öppna listan på nytt i City Gross och välj **Läs igen**. Panelen visar båda raderna och varnar om en öppen vara också syns som avbockad eller med **Status okänd**. Dessa rader utelämnas vid jämförelse och kopiering.
 
 **Om inga personliga kort syns** kan panelen känna igen en startsida där butiksinformationen följs av Veckans bästa. Den visar då att inga kort syntes i den öppna vyn. Den kan inte avgöra om kontot har rabatter eller om appen lyckades hämta alla uppgifter. En okänd vy ger ett separat läsfel.
 
@@ -164,11 +186,17 @@ After adding your first store, reload the browser and search for **City Gross** 
 
 Administrators can use **City Gross → Compare your own discount** in the sidebar. Enter a product name, amount, unit and expiry date. Never paste codes or messages. This comparison stays in your browser and needs no emulator.
 
-The optional app reader requires the official app on a dedicated Google Play emulator, Python 3.11+, Android SDK Platform Tools and a trusted HTTPS or loopback HA browser on the same computer. Sign in only in the app. Download the reader, run the command shown in the panel, then enter its temporary pairing code. Read one view at a time. For a list, select open rows and review them locally. Preview sends those names, amounts and units to HA. Confirm separately to save a copy to the selected store's local list. Disconnect after use. No account sync, changes to the app list or redemption are supported. Positive personal discount cards have only been tested with synthetic examples. See [verification limits](DESIGN.md).
+The optional app reader requires the official app on a dedicated Google Play emulator, Python 3.11+, Android SDK Platform Tools and a trusted HTTPS or loopback HA browser on the same computer. Sign in only in the app. Download the current reader, run the command shown in the panel, then enter its temporary pairing code.
+
+Open a list under **Inköpslistor**, read it and choose **Compare with app discounts**. Keep the tab visible. Tap **Startsida** at the bottom left of the app to see personal cards. **Erbjudanden** shows store promotions. Check that the account and store are unchanged and choose **Read discounts and compare**. This local comparison expires within three minutes of the list read. To use an HA list instead, read the cards first and select a list in HA.
+
+Copying items is separate. Preview sends selected names, amounts and units to HA. Confirm separately to save a copy to the selected store's local list. Disconnect after use. No account sync, changes to the app list or redemption are supported. Positive personal discount cards have only been tested with synthetic examples. See [verification limits](DESIGN.md).
 
 <!-- ha-marketplace:exclude-start -->
 
 ## Utveckling
+
+Om du provar flera lokala byggen med samma versionsnummer kan webbläsaren återanvända en äldre panel. Gör en hård omladdning med tömd cache innan du testar det nya bygget.
 
 Använd Python 3.14.2 eller en nyare version i 3.14-serien och en isolerad miljö. Testet `ha_list.py` installerar ZIP-filen i en tillfällig Home Assistant-konfiguration med simulerade butiksdata. Webbläsartestet använder Node.js 24 och Chromium med påhittade svar.
 
