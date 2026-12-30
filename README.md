@@ -124,7 +124,7 @@ Den frivilliga administratörspanelen visar en ögonblicksbild av en öppen appv
 
 Du behöver en betrodd dator med Python 3.11 eller senare, Android SDK Platform Tools och en separat Android-emulator med Google Play. Kör en enda emulator. Använd [City Gross från Google Play](https://play.google.com/store/apps/details?id=se.radx.citygross). Läsaren väljer aldrig en fysisk telefon. Öppna HA på samma dator via HTTPS eller med en lokal adress som `http://127.0.0.1:8123`.
 
-1. Logga själv in i appen. Öppna en inköpslista så att varorna syns. För **Personliga rabatter** väljer du butik i appen och drar nedåt på startsidan för att uppdatera. Visa hela rabattkortet om det finns. Appens butiksval är fristående från HA:s.
+1. Logga själv in i appen. Välj **Inköpslistor** och öppna en lista så att varorna syns. För **Personliga rabatter** väljer du **Startsida** längst ned till vänster. Kontrollera butik, dra nedåt för att uppdatera och visa hela rabattkortet om det finns. Fliken **Erbjudanden** visar butikens kampanjer, däribland allmänna PRIO-priser. Appens butiksval är fristående från HA:s.
 2. Öppna **City Gross** i HA:s sidomeny, välj **Hämta läsaren** och packa upp zip-filen på datorn. Granska filerna innan du kör dem. Kör kommandot som panelen visar i den uppackade mappen. Byt ut `NAMN` mot emulatorns namn. Vid behov anger du den absoluta sökvägen till Android SDK:s `adb` med `--adb`.
 3. Ange läsarens tillfälliga kopplingskod i panelen och välj **Läs öppen vy**. Dela aldrig koden. Webbläsaren kan fråga om åtkomst till datorns lokala nätverk. Använd bara din egen betrodda HA-adress.
 4. Välj ett av alternativen nedan. Om du byter vy, rullar eller ändrar något i appen behöver du läsa vyn på nytt. En okänd vy, ett saknat kort eller en avbruten läsning ger inget antal.
@@ -188,7 +188,7 @@ Administrators can use **City Gross → Compare your own discount** in the sideb
 
 The optional app reader requires the official app on a dedicated Google Play emulator, Python 3.11+, Android SDK Platform Tools and a trusted HTTPS or loopback HA browser on the same computer. Sign in only in the app. Download the current reader, run the command shown in the panel, then enter its temporary pairing code.
 
-Read an open app list and choose **Compare with app discounts**. Keep the tab visible, open the personal discount cards in the app, check that the account and store are unchanged and choose **Read discounts and compare**. This local comparison expires within three minutes of the list read. To use an HA list instead, read the cards first and select a list in HA.
+Open a list under **Inköpslistor**, read it and choose **Compare with app discounts**. Keep the tab visible. Tap **Startsida** at the bottom left of the app to see personal cards. **Erbjudanden** shows store promotions. Check that the account and store are unchanged and choose **Read discounts and compare**. This local comparison expires within three minutes of the list read. To use an HA list instead, read the cards first and select a list in HA.
 
 Copying items is separate. Preview sends selected names, amounts and units to HA. Confirm separately to save a copy to the selected store's local list. Disconnect after use. No account sync, changes to the app list or redemption are supported. Positive personal discount cards have only been tested with synthetic examples. See [verification limits](DESIGN.md).
 

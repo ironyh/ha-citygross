@@ -235,6 +235,7 @@ async function checkCopies({ page, panel, button, visible, absent, read, connect
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   await panel.evaluate((el) => { el.hass = { ...window.demoHass, language: "en" }; });
   const english = page.getByLabel("Pairing code", { exact: true });
+  assert.match(await panel.locator("ol").innerText(), /Inköpslistor.*Startsida/);
   await english.fill(pair);
   await english.press("Enter");
   await button("Copy open items").click();
@@ -372,6 +373,7 @@ test("manual City Gross panel reads never persist credentials or stale results",
   };
   await page.goto(origin + "/citygross-account");
   await code.waitFor();
+  assert.match(await panel.locator("ol").innerText(), /Inköpslistor.*Startsida/);
   await page.evaluate(installOptionsApi, { entriesUrl, optionsUrl });
   const manual = async (date) => {
     await page.getByText("Jämför en egen rabatt", {exact: true}).click();
@@ -447,6 +449,7 @@ test("manual City Gross panel reads never persist credentials or stale results",
     const before = requests.length;
     await chooseApp.click();
     assert(await readCards.isDisabled());
+    assert.match(await panel.locator(".app-step").innerText(), /Startsida/);
     await confirmApp.check();
     assert.equal(requests.length, before);
     await absent(list.title);
@@ -675,6 +678,10 @@ test("manual City Gross panel reads never persist credentials or stale results",
     await visible(list.title);
     await read(list, s);
     await absent(list.title);
+    if (s === 503) {
+      // Both the store campaign tab and the list overview are unsupported views.
+      assert.match(await panel.getByRole("alert").innerText(), /Inköpslistor.*Startsida.*Erbjudanden/);
+    }
     await button("Läs igen").waitFor();
   }
   for (envelope of [
