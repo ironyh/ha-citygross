@@ -144,7 +144,7 @@ async function checkCopies({ page, panel, button, visible, absent, read, connect
   await visible("Alla valda rader finns redan. Inget har lagts till.");
   assert.equal((await writes()).length, 1);
   await read({ ...list, items: list.items.slice(1) });
-  await visible("Det finns inga entydigt öppna varor att kopiera.");
+  await visible("Det finns inga entydigt öppna varor att jämföra eller kopiera.");
   assert.equal(await button("Kopiera öppna varor").count(), 0);
   // The text limit applies to UTF-8 bytes including the echoed name.
   await read({ ...list, items: Array(100).fill({ ...list.items[0], name: "Å".repeat(200) }) });
@@ -439,6 +439,142 @@ test("manual City Gross panel reads never persist credentials or stale results",
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(await page.evaluate(() => window.copyMock.calls), []);
+  // Two explicit reads. No list is copied and no HA request powers this comparison.
+  const chooseApp = button("Jämför med appens rabatter");
+  const confirmApp = page.getByLabel("Jag har kontrollerat att kontot och butiken är samma.");
+  const readCards = button("Läs rabatter och jämför");
+  const startApp = async () => {
+    const before = requests.length;
+    await chooseApp.click();
+    assert(await readCards.isDisabled());
+    await confirmApp.check();
+    assert.equal(requests.length, before);
+    await absent(list.title);
+    await absent("Avbockad");
+  };
+  const groceries = { ...list, items: [
+    { ...list.items[0], name: "Ägg Eko" },
+    { ...list.items[0], name: "  A\u0308GG   EKO  ", checked: true },
+    { ...list.items[0], name: "Te" }, list.items[2],
+    list.items[1],
+    ...[1, 1, 2].map(n => ({ ...list.items[0], name: "Havredryck", quantity: String(n), unit: "l" })),
+    { ...list.items[0], name: "Mjölk 3 %" },
+    { ...list.items[0], name: "Grädde" },
+  ] };
+  await read(groceries);
+  await page.getByText(/Samma varunamn syns/).waitFor();
+  await startApp();
+  await visible("Öppna rader i jämförelsen · 5");
+  await absent("Ägg Eko");
+  const countBefore = requests.length;
+  response = { state: "offers", offers: [
+    { ...card, description: "Gäller ej grädde" },
+    { ...card, title: "Ägg Eko, Te och Banan" },
+    { ...card, title: "Mjölk", description: "3 % rabatt" },
+  ] };
+  await readCards.click();
+  await visible("Liknande text i applistan · 1 l Havredryck, 1 l Havredryck, 2 l Havredryck");
+  assert.equal(await panel.locator(".similar").count(), 1);
+  assert.equal(await panel.getByText("Ingen liknande öppen vara i applistan.", { exact: true }).count(), 2);
+  assert.equal(requests.length, countBefore + 1);
+  assert.equal(await page.evaluate(() => window.queries), undefined);
+  assert.deepEqual(await page.evaluate(() => window.copyMock.calls), []);
+  assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  await absent(list.title);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await button("Rensa jämförelsen").click();
+  await absent(card.title);
+  await read(list);
+  await startApp();
+  await button("Avbryt och rensa").click();
+  await absent(list.title);
+  await read(offers);
+  assert.equal(await panel.locator(".similar").count(), 0);
+  await read(list);
+  await startApp();
+  response = { ...list, title: "Fel lista" };
+  await readCards.click();
+  await page.getByText(/Visa appens personliga rabatter/).waitFor();
+  await absent("Fel lista");
+  await read(list);
+  await startApp();
+  response = { state: "no_visible_offers" };
+  await readCards.click();
+  await page.getByText(/Kontot kan ändå ha rabatter/).waitFor();
+  await page.getByText(/Jämförelsen är rensad. Börja om med applistan/).waitFor();
+  await absent("Välj sedan Läs igen");
+  await absent(list.title);
+  await absent("Ägg");
+  await read(groceries);
+  await startApp();
+  await page.clock.fastForward(181000);
+  await page.getByText(/Läs applistan igen/).waitFor();
+  assert.equal(await readCards.count(), 0);
+  await read({ ...list, items: [list.items[0], { ...list.items[0], name: "ÄGG", checked: null }] });
+  assert.equal(await chooseApp.count(), 0);
+  const pendingCards = async () => {
+    let finish;
+    hold = new Promise((resolve) => { finish = resolve; });
+    response = offers;
+    const sent = page.waitForRequest(bridge + "/read");
+    await readCards.click();
+    await sent;
+    return () => { finish(); hold = undefined; };
+  };
+  // Cancelling, expiration and an access change win over a late card response.
+  await read(groceries);
+  await startApp();
+  const cancelRead = await pendingCards();
+  await button("Avbryt och rensa").click();
+  cancelRead();
+  await visible("Jämförelsen är rensad.");
+  await absent(card.title);
+  await read(groceries);
+  await startApp();
+  await page.clock.fastForward(173000);
+  const expireRead = await pendingCards();
+  await page.clock.fastForward(8000);
+  expireRead();
+  await page.getByText(/Läs applistan igen/).waitFor();
+  await absent(card.title);
+  await read(groceries);
+  await startApp();
+  const revoked = await pendingCards();
+  await page.evaluate(() => { window.demoHass.user.is_admin = false; });
+  revoked();
+  await page.getByText(/Bara administratörer/).waitFor();
+  await absent(card.title);
+  await panel.evaluate((el) => {
+    window.demoHass.user.is_admin = true;
+    el.hass = window.demoHass;
+  });
+  response = groceries;
+  await connect();
+  await startApp();
+  const hidden = await pendingCards();
+  const disconnect = page.waitForRequest(bridge + "/close");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+  });
+  await disconnect;
+  hidden();
+  await code.waitFor();
+  await absent(card.title);
+  response = list;
+  await connect();
+  await startApp();
+  response = { ...offers, offers: [{ ...card, expires: "2026-12-26" }] };
+  await readCards.click();
+  await panel.locator('[role="alert"]').waitFor();
+  await page.getByText(/Jämförelsen är rensad. Börja om med applistan/).waitFor();
+  await absent(list.title);
+  await absent(card.title);
+  assert.equal(await button("Läs igen").isVisible(), true);
+  assert.deepEqual(await page.evaluate(() => window.copyMock.calls), []);
+  assert.equal(await page.evaluate(() => window.queries), undefined);
+  await read(list);
   await checkCopies({ page, panel, button, visible, absent, read, connect, code });
   await read(offers);
   await visible(card.title);
@@ -446,6 +582,8 @@ test("manual City Gross panel reads never persist credentials or stale results",
   await absent(list.title);
   await read({ state: "no_visible_offers" });
   await page.getByText(/Kontot kan ändå ha rabatter/).waitFor();
+  await page.getByText(/Välj sedan Läs igen/).waitFor();
+  await absent("Börja om med applistan");
   await absent(card.title);
   assert.equal(await panel.locator("select, article, [role=alert]").count(), 0);
   await read(offers);
@@ -559,6 +697,17 @@ test("manual City Gross panel reads never persist credentials or stale results",
   await page.clock.fastForward(6000);
   await absent("Havredryck");
   await code.waitFor();
+  await page.clock.setSystemTime(new Date("2026-12-27T22:59:55Z"));
+  response = groceries;
+  await connect();
+  await startApp();
+  response = offers;
+  await readCards.click();
+  await visible("Jämförelse med applistan · Beta");
+  await page.clock.fastForward(6000);
+  await absent(card.title);
+  await absent("Jämförelse med applistan");
+  await button("Koppla från").click();
   await page.clock.setSystemTime(new Date("2026-12-27T22:59:55Z"));
   await connect();
   await visible(card.title);
