@@ -12,7 +12,7 @@ const copy = {
     all: "Alla", offers: "Med erbjudande", empty: "Inga öppna varor kvar.",
     none: "Inga förslag för de öppna varorna.", unmatched: "Ingen träff",
     check: "Förslag från webben. Kontrollera variant, pris och villkor i butiken.",
-    open: "Öppna listan", leaflet: "Reklamblad", more: "alternativ",
+    open: "Öppna listan", leaflet: "Reklamblad", more: "alternativ", personal: "Personliga rabatter",
     save: "Spara", per: "per", on: "på", pieces: "st", requires: "Kräver", other: "Annan förpackning",
     ordinary: "Ord.", compare: "Jmf.", until: "Gäller t.o.m.", purchase: "köp",
     member: "PRIO", deposit: "Pant", remainder: "utanför erbjudandet",
@@ -29,7 +29,7 @@ const copy = {
     all: "All", offers: "With offers", empty: "No open items left.",
     none: "No suggestions for your open items.", unmatched: "No match",
     check: "Web suggestions. Check the variety, price and terms in store.",
-    open: "Open list", leaflet: "Leaflet", more: "more",
+    open: "Open list", leaflet: "Leaflet", more: "more", personal: "Personal discounts",
     save: "Save", per: "per", on: "on", pieces: "pcs", requires: "Requires", other: "Different pack size",
     ordinary: "Reg.", compare: "Unit price", until: "Valid through", purchase: "purchases",
     member: "PRIO", deposit: "Deposit", remainder: "outside this offer",
@@ -200,6 +200,7 @@ function row(match, t) {
 }
 
 class ShoppingCard extends HTMLElement {
+  static #pending;
   #hass;
   #config = {};
   #key;
@@ -214,6 +215,44 @@ class ShoppingCard extends HTMLElement {
   static getConfigElement() { return document.createElement(type + "-editor"); }
   static getStubConfig() { return {}; }
   getCardSize() { return 5; }
+
+  // Pass only a default for the comparison picker, never items or write targets.
+  // Keep the entity out of the URL, history state and persistent storage.
+  static takeComparisonList(userId) {
+    const hint = this.#pending;
+    hint?.clear();
+    if (hint && hint.userId === userId && Date.now() < hint.until && !document.hidden) {
+      return hint.list;
+    }
+  }
+
+  #openPersonal(event) {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const h = this.#hass;
+    const list = this.#config.list_entity;
+    if (!this.isConnected || !h?.user?.is_admin || !h.user.id || !window.isSecureContext ||
+        document.hidden || !available(list, h.states?.[list]) || h.connected === false ||
+        h.connection?.connected === false) return;
+    ShoppingCard.#pending?.clear();
+    const events = new AbortController();
+    const clear = () => {
+      clearTimeout(timer);
+      events.abort();
+      ShoppingCard.#pending = undefined;
+    };
+    const timer = setTimeout(clear, 15000);
+    const opts = {signal: events.signal};
+    document.addEventListener("visibilitychange", clear, opts);
+    window.addEventListener("pagehide", clear, opts);
+    window.addEventListener("popstate", clear, opts);
+    window.addEventListener("location-changed", () => {
+      if (location.pathname !== "/citygross-account") clear();
+    }, opts);
+    ShoppingCard.#pending = {list, userId: h.user.id, until: Date.now() + 15000, clear};
+    history.pushState(null, "", "/citygross-account");
+    window.dispatchEvent(new CustomEvent("location-changed", {detail: {replace: false}}));
+  }
 
   constructor() {
     super();
@@ -283,7 +322,7 @@ class ShoppingCard extends HTMLElement {
     else if (force || this.#offline?.state !== state || this.#offline?.prices !== prices) {
       this.#offline = undefined;
     }
-    const key = JSON.stringify([store, list, h?.user?.id, lang(h), state?.state, state?.last_updated,
+    const key = JSON.stringify([store, list, h?.user?.id, h?.user?.is_admin, lang(h), state?.state, state?.last_updated,
       state?.attributes?.friendly_name, connected, !!this.#offline, prices?.state, prices?.last_updated]);
     if (this.#key === key && !force) return;
     this.#key = key;
@@ -375,6 +414,12 @@ class ShoppingCard extends HTMLElement {
       const open = node("a", t.open);
       open.href = "/todo?entity_id=" + encodeURIComponent(list);
       footer.append(open);
+      if (h.user.is_admin && window.isSecureContext) {
+        const personal = node("a", t.personal);
+        personal.href = "/citygross-account";
+        personal.onclick = (event) => this.#openPersonal(event);
+        footer.append(personal);
+      }
       if (/^https:\/\/online\.flippingbook\.com\/view\/[0-9]+\/?$/.test(this.#result?.leaflet)) {
         const leaflet = node("a", t.leaflet);
         leaflet.href = this.#result.leaflet;

@@ -3,7 +3,7 @@ import { personalOffer } from "./personal-offer.js";
 
 const translations = {
   sv: {
-    menu: "Meny", title: "City Gross", intro: "Läs från appen",
+    menu: "Meny", title: "City Gross", intro: "Läs från appen", preferred: "Förvald lista",
     manual: "Egen rabatt", clear: "Stäng och rensa",
     manualHint: "Jämför varunamnet med din lista. Kontrollera sort, mängd och villkor i originalet.",
     manualEnd: "Uppgifterna har rensats. Ange rabatten på nytt om du vill fortsätta.",
@@ -67,7 +67,7 @@ const translations = {
     changed: "Datumet har ändrats. Läs igen för att se aktuella rabatter.",
   },
   en: {
-    menu: "Menu", title: "City Gross", intro: "Read from the app",
+    menu: "Menu", title: "City Gross", intro: "Read from the app", preferred: "Preselected list",
     manual: "Your discount", clear: "Close and clear",
     manualHint: "Compare the product name with your list. Check the variety, amount and original terms.",
     manualEnd: "Details cleared. Enter the discount again to continue.",
@@ -201,6 +201,7 @@ const style = `
   details[open] { padding-bottom:16px; }
   a { color:var(--primary-color,#0076a1); }
   .manual { margin-bottom:16px; }
+  .preferred { margin:0 0 14px; font-weight:500; }
 `;
 
 function node(tag, text, cls) {
@@ -364,6 +365,7 @@ class CityGrossAccountPanel extends HTMLElement {
   #copy;
   #app;
   #manual = false;
+  #preferred;
 
   constructor() {
     super();
@@ -378,8 +380,9 @@ class CityGrossAccountPanel extends HTMLElement {
     const lang = value?.language?.startsWith("sv") ? "sv" : "en";
     this.#hass = value;
     if (user === this.#user && lang === this.#lang) {
+      if (this.#preferred && !this.#canCompare(this.#preferred.id)) this.#takePreferredList();
       const selected = this.#section?.querySelector(".compare select")?.value;
-      if (selected && !availableList(selected, value?.states?.[selected])) {
+      if (selected && !this.#canCompare(selected)) {
         this.#section.querySelectorAll(".similar, .compare").forEach((el) => el.remove());
       }
       return;
@@ -413,6 +416,7 @@ class CityGrossAccountPanel extends HTMLElement {
 
   #leave = () => this.#stop();
   #visibility = () => {
+    if (document.hidden) this.#takePreferredList();
     if ((this.#manual || this.#app) && document.hidden) this.#stop();
     else if (Date.now() >= this.#deadline) this.#stop(this.#t.expired);
   };
@@ -421,6 +425,7 @@ class CityGrossAccountPanel extends HTMLElement {
   };
 
   #stop(reason, revoke = true, manual = false) {
+    this.#takePreferredList();
     if (this.#copy?.writing && this.#user) reason = [reason, this.#t.uncertain].filter(Boolean).join(" ");
     this.#endCopy();
     this.#clearApp();
@@ -447,6 +452,21 @@ class CityGrossAccountPanel extends HTMLElement {
     }
   }
 
+  #canCompare(id) {
+    const h = this.#hass;
+    return this.#user && h?.user?.is_admin && this.#user === h.user.id &&
+      h.connected !== false && h.connection?.connected !== false && availableList(id, h.states?.[id]);
+  }
+
+  #takePreferredList() {
+    const hint = this.#preferred;
+    if (!hint) return;
+    this.#preferred = undefined;
+    clearTimeout(hint.timer);
+    hint.label.remove();
+    if (Date.now() < hint.until && !document.hidden && this.#canCompare(hint.id)) return hint.id;
+  }
+
   #render() {
     this.shadowRoot.querySelector("header")?.remove();
     this.#main?.remove();
@@ -462,6 +482,10 @@ class CityGrossAccountPanel extends HTMLElement {
     this.#section = node("section");
     this.#main.append(this.#section, node("footer", t.privacy));
     this.shadowRoot.append(header, this.#main);
+    // A real user change, including loss of admin access during navigation,
+    // must discard the one-use hint. The element may connect before hass is set.
+    const id = this.#hass?.user && location.pathname.replace(/\/$/, "") === "/citygross-account"
+      ? customElements.get("citygross-shopping-card")?.takeComparisonList?.(this.#user) : undefined;
     if (!this.#user || !window.isSecureContext) {
       this.#section.append(node("p", this.#user ? t.insecure : t.admin));
       return;
@@ -474,6 +498,13 @@ class CityGrossAccountPanel extends HTMLElement {
       return;
     }
 
+    if (id && this.#canCompare(id)) {
+      const name = this.#hass.states[id].attributes?.friendly_name || id;
+      const label = node("p", t.preferred + " · " + name, "preferred");
+      this.#main.prepend(label);
+      this.#preferred = {id, label, until: Date.now() + 600000,
+        timer: setTimeout(() => this.#takePreferredList(), 600000)};
+    }
     const steps = node("ol");
     const install = node("li", t.install);
     install.append(button(t.download, (e) => this.#download(e.currentTarget), "secondary"));
@@ -518,7 +549,8 @@ class CityGrossAccountPanel extends HTMLElement {
 
   #showManual(offer) {
     if (!this.isConnected || !this.#user || this.#pair) return;
-    this.#stop();
+    // Replace the unpaired form, keeping the card's choice for this preview.
+    clearTimeout(this.#timer);
     this.#manual = true;
     const t = this.#t;
     const close = button(t.clear, () => this.#stop(), "secondary");
@@ -873,6 +905,7 @@ class CityGrossAccountPanel extends HTMLElement {
   }
 
   #addComparison(output, manual) {
+    const preferred = this.#takePreferredList();
     const lists = Object.entries(this.#hass.states || {}).filter(([id, state]) => availableList(id, state));
     if (!lists.length) return;
     const t = this.#t;
@@ -896,7 +929,7 @@ class CityGrossAccountPanel extends HTMLElement {
     const compare = button(t.compare, async () => {
       const id = select.value;
       clear();
-      if (!availableList(id, this.#hass.states[id])) {
+      if (!this.#canCompare(id)) {
         note.textContent = t.compareError;
         return;
       }
@@ -910,7 +943,7 @@ class CityGrossAccountPanel extends HTMLElement {
         });
         if (!box.isConnected || Date.now() >= this.#deadline) return;
         const rows = result?.response?.[id]?.items;
-        if (!Array.isArray(rows) || !availableList(id, this.#hass.states[id])) throw Error();
+        if (!Array.isArray(rows) || !this.#canCompare(id)) throw Error();
         const open = rows.filter((item) => item?.status === "needs_action" && safeText(item.summary))
           .map(({ summary }) => summary);
         const found = showMatches(output, [...new Set(open)], t.matches, manual);
@@ -922,7 +955,8 @@ class CityGrossAccountPanel extends HTMLElement {
         compare.disabled = select.disabled = false;
       }
     }, "secondary");
-    compare.disabled = true;
+    if (preferred) select.value = preferred;
+    compare.disabled = !select.value;
     select.addEventListener("change", () => {
       clear();
       compare.disabled = !select.value;
