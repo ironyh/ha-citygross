@@ -1,9 +1,11 @@
 """Exercise the companion against generated accessibility trees only."""
 
+import io
 import sys
 import unittest
 from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
 
@@ -602,3 +604,237 @@ class DesktopScopeTests(unittest.TestCase):
             with self.subTest(denied=denied), self.assertRaises(reader.Unavailable):
                 reader.capture(run, "CG_Trial")
             self.assertTrue(calls)
+
+
+class ReaderStartupTests(unittest.TestCase):
+    """Run the CLI with generated adb replies and a simulated paired browser."""
+
+    def setUp(self):
+        directory = self.enterContext(TemporaryDirectory())
+        self.adb = Path(directory) / "adb"
+        self.adb.touch()
+        self.origin = "https://ha.example.org:8123"
+        self.argv = ["reader", "--ha-origin", self.origin, "--adb", str(self.adb)]
+        self.enterContext(patch.object(sys, "argv", self.argv))
+        self.terminal = self.enterContext(patch.object(sys, "stdout", io.StringIO()))
+        self.terminal.isatty = lambda: True
+        self.errors = self.enterContext(patch.object(sys, "stderr", io.StringIO()))
+        self.stdin = self.enterContext(patch.object(sys, "stdin", io.StringIO("ja\n")))
+        self.stdin.isatty = lambda: True
+        self.bridge = self.enterContext(patch.object(reader, "create_bridge"))
+        self.run = self.enterContext(patch.object(reader.subprocess, "run"))
+        self.probe = [
+            b"physical device transport_id:2\nemulator-5530 device transport_id:5",
+            b"CG_Trial\r\r\nOK\r\r\n",
+            b"1",
+            b"package:se.radx.citygross installer=com.android.vending",
+        ]
+        self.replies = self.probe * 2
+        self.run.side_effect = self.fake_adb
+
+    def fake_adb(self, args, **kwargs):
+        self.assertEqual(args[:5], [str(self.adb), "-H", "127.0.0.1", "-P", "5037"])
+        self.assertFalse(kwargs.get("shell"))
+        if args[5:] != ["devices", "-l"] and args[5] != "-t":
+            self.assertEqual(args[5:7], ["-s", "emulator-5530"])
+        if args[5] == "-t":
+            self.assertEqual(args[6], "5")
+        return Mock(stdout=self.replies.pop(0))
+
+    def test_confirm_single_play_emulator_before_pairing_and_read_only_on_request(self):
+        def bind(origin, read):
+            self.assertEqual(origin, self.origin)
+            self.assertEqual(self.stdin.tell(), 3)
+            self.assertIn("CG_Trial", self.terminal.getvalue())
+            self.assertIn(self.origin, self.terminal.getvalue())
+            self.assertNotIn("emulator-5530", self.terminal.getvalue())
+            self.assertNotIn("Kopplingskod", self.terminal.getvalue())
+            self.assertFalse(self.replies)
+            return self.bridge.return_value
+
+        self.bridge.side_effect = bind
+        self.assertEqual(reader.main(), 0)
+        self.assertEqual(
+            [call.args[0][5:] for call in self.run.call_args_list],
+            [
+                ["devices", "-l"],
+                ["-s", "emulator-5530", "emu", "avd", "name"],
+                ["-s", "emulator-5530", "shell", "getprop", "ro.kernel.qemu"],
+                ["-s", "emulator-5530", "shell", "pm", "list", "packages", "-i", APP],
+            ]
+            * 2,
+        )
+        self.replies = [
+            *self.probe,
+            *DesktopScopeTests._coupon_replies()[4:],
+            b"2026-12-27",
+            self.probe[0],
+        ]
+        read = self.bridge.call_args.args[1]
+        self.assertEqual(read()["state"], "offers")
+        self.assertFalse(self.replies)
+        # A new emulator can reuse the same serial while adb is reading.
+        # Use the verified connection for both focus checks, the dump and date.
+        self.assertEqual(
+            [call.args[0][5:7] for call in self.run.call_args_list[-5:-1]],
+            [["-t", "5"]] * 4,
+        )
+
+    def test_a_reused_emulator_port_cannot_receive_a_screen_request(self):
+        self.assertEqual(reader.main(), 0)
+        self.replies = [*self.probe, b"foreground"]
+
+        def disconnected(args, **kwargs):
+            if "uiautomator" in args:
+                # The confirmed transport closed just after the focus check.
+                self.assertEqual(args[5:7], ["-t", "5"])
+                raise reader.subprocess.CalledProcessError(1, args)
+            return self.fake_adb(args, **kwargs)
+
+        self.run.side_effect = disconnected
+        with self.assertRaises(reader.subprocess.CalledProcessError):
+            self.bridge.call_args.args[1]()
+        self.assertFalse(self.replies)
+        self.assertEqual(
+            sum("uiautomator" in c.args[0] for c in self.run.call_args_list), 1
+        )
+
+    def test_confirmed_emulator_cannot_be_substituted_during_prompt_or_after_pairing(
+        self,
+    ):
+        changed = (
+            [b"emulator-5532 device transport_id:5"],
+            [b"emulator-5530 device transport_id:6"],
+            [b"emulator-5530 device"],
+            [self.probe[0], b"CG_Other\nOK"],
+        )
+        for reply in changed:
+            with self.subTest(during="confirmation", reply=reply):
+                self.stdin.seek(0)
+                self.replies = [*self.probe, *reply]
+                with self.assertRaises(SystemExit):
+                    reader.main()
+                self.bridge.assert_not_called()
+        self.stdin.seek(0)
+        self.replies = self.probe * 2
+        self.assertEqual(reader.main(), 0)
+        for reply in changed:
+            with self.subTest(during="read", reply=reply):
+                self.replies = reply.copy()
+                with self.assertRaises(reader.Unavailable):
+                    self.bridge.call_args.args[1]()
+
+    def test_disconnect_during_capture_discards_the_result(self):
+        self.assertEqual(reader.main(), 0)
+        self.replies = [
+            *self.probe,
+            *DesktopScopeTests._coupon_replies()[4:],
+            b"2026-12-27",
+            b"emulator-5530 device transport_id:6",
+        ]
+        with self.assertRaises(reader.Unavailable):
+            self.bridge.call_args.args[1]()
+
+    def test_explicit_name_preserves_manual_start_and_checks_it_on_read(self):
+        self.argv.extend(["--avd", "CG_Trial"])
+        self.assertEqual(reader.main(), 0)
+        self.run.assert_not_called()
+        self.assertEqual(self.stdin.tell(), 0)
+        self.replies = [self.probe[0], b"CG_Other\nOK"]
+        with self.assertRaises(reader.Unavailable):
+            self.bridge.call_args.args[1]()
+
+    def test_reject_untrusted_origin_or_redirected_terminal_before_discovery(self):
+        for origin, stdin, stdout in (
+            ("https://ha.example.org/account", True, True),
+            ("http://ha.example.org", True, True),
+            (self.origin, False, True),
+            (self.origin, True, False),
+        ):
+            self.argv[2] = origin
+            with (
+                self.subTest(origin=origin, stdin=stdin, stdout=stdout),
+                patch.object(self.stdin, "isatty", return_value=stdin),
+                patch.object(self.terminal, "isatty", return_value=stdout),
+                self.assertRaises(SystemExit),
+            ):
+                reader.main()
+        self.run.assert_not_called()
+        self.bridge.assert_not_called()
+
+    def test_only_an_explicit_ja_can_open_a_bridge(self):
+        for answer in ("", "nej\n", "j\n", "ja tack\n", "\n"):
+            self.replies = self.probe.copy()
+            self.stdin.seek(0)
+            self.stdin.truncate()
+            self.stdin.write(answer)
+            self.stdin.seek(0)
+            with self.subTest(answer=answer):
+                self.assertEqual(reader.main(), 1)
+                self.bridge.assert_not_called()
+                self.assertNotIn("Kopplingskod", self.terminal.getvalue())
+
+    def test_ambiguous_or_ineligible_target_never_reaches_the_prompt(self):
+        for responses in (
+            [b"physical device transport_id:2"],
+            [b"emulator-5530 offline"],
+            [self.probe[0] + b"\nemulator-5540 offline"],
+            [self.probe[0] + b"\n  emulator-5540 device"],
+            [self.probe[0] + b" transport_id:6"],
+            [b"physical device transport_id:5\nemulator-5530 device transport_id:5"],
+            [self.probe[0] + b"a"],
+            [self.probe[0], b"CG_Trial \nOK"],
+            [self.probe[0], b"CG_\x1b[0m\nOK"],
+            [self.probe[0], b"CG_Trial\nOK\nExtra"],
+            [self.probe[0], b"CG_\xff\nOK"],
+            [*self.probe[:2], b"0"],
+            [*self.probe[:3], b"package:se.radx.citygross installer=unknown"],
+        ):
+            self.replies = responses.copy()
+            with self.subTest(responses=responses):
+                with self.assertRaises(SystemExit):
+                    reader.main()
+                self.assertEqual(self.terminal.getvalue(), "")
+                self.assertNotIn("emulator-5530", self.errors.getvalue())
+                self.assertNotIn("CG_", self.errors.getvalue())
+                self.bridge.assert_not_called()
+
+    def test_automatic_selection_requires_its_own_valid_transport_id(self):
+        for suffix in (
+            b"",
+            b" transport_id:0",
+            b" transport_id:01",
+            b" transport_id:18446744073709551616",
+        ):
+            self.replies = [
+                b"other device transport_id:5\nemulator-5530 device" + suffix
+            ]
+            with self.subTest(suffix=suffix), self.assertRaises(SystemExit):
+                reader.main()
+            self.assertEqual(self.terminal.getvalue(), "")
+            self.assertEqual(self.stdin.tell(), 0)
+            self.bridge.assert_not_called()
+        self.assertIn("--avd", self.errors.getvalue())
+
+    def test_manual_name_still_works_on_older_adb_without_transport_id(self):
+        self.argv.extend(["--avd", "CG_Trial"])
+        self.assertEqual(reader.main(), 0)
+        self.replies = [
+            *DesktopScopeTests._coupon_replies(),
+            b"2026-12-27",
+        ]
+        self.assertEqual(self.bridge.call_args.args[1]()["state"], "offers")
+        self.assertFalse(self.replies)
+
+    def test_discovery_errors_do_not_expose_command_or_device_details(self):
+        for error in (
+            OSError("private"),
+            reader.subprocess.TimeoutExpired("private", 1),
+            reader.subprocess.CalledProcessError(1, "private"),
+        ):
+            self.run.side_effect = error
+            with self.subTest(error=type(error)), self.assertRaises(SystemExit):
+                reader.main()
+            self.bridge.assert_not_called()
+            self.assertNotIn("private", self.errors.getvalue())
+            self.assertEqual(self.terminal.getvalue(), "")

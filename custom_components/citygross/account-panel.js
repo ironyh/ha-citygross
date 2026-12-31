@@ -3,7 +3,7 @@ import { personalOffer } from "./personal-offer.js";
 
 const translations = {
   sv: {
-    menu: "Meny", title: "City Gross", intro: "Läs från appen",
+    menu: "Meny", title: "City Gross", intro: "Läs från appen", preferred: "Förvald lista",
     manual: "Egen rabatt", clear: "Stäng och rensa",
     manualHint: "Jämför varunamnet med din lista. Kontrollera sort, mängd och villkor i originalet.",
     manualEnd: "Uppgifterna har rensats. Ange rabatten på nytt om du vill fortsätta.",
@@ -11,9 +11,13 @@ const translations = {
     lead: "Se de varor eller personliga rabatter som syns i appen just nu. Du väljer själv när vyn ska läsas.",
     admin: "Bara administratörer i Home Assistant kan använda läsaren.",
     insecure: "Öppna Home Assistant med HTTPS eller via localhost på läsarens dator.",
-    download: "Hämta läsaren", install: "Packa upp filen på samma dator som webbläsaren och Android-emulatorn.",
-    run: "Kör kommandot i den uppackade mappen. Byt ut NAMN mot emulatorns namn.",
-    avd: "NAMN", open: "Öppna en lista under Inköpslistor så att varorna syns. För personliga rabatter, välj Startsida längst ned till vänster i appen. Kontrollera butik och dra nedåt för att uppdatera.",
+    download: "Hämta läsaren", install: "Packa upp den senaste läsaren på samma dator som webbläsaren och Android-emulatorn.",
+    run: "Ha bara din City Gross-emulator igång. Kör kommandot i den uppackade mappen.",
+    confirm: "Kontrollera emulatorns namn och HA-adressen i terminalen. Skriv ja och tryck på Retur om båda stämmer.",
+    command: "Kopiera kommando", copied: "Kommandot kopierat.",
+    copyFailed: "Markera och kopiera kommandot själv. Webbläsaren tillät inte kopiering.",
+    badOrigin: "Kommandot kräver en vanlig HTTPS-adress eller localhost.",
+    open: "Öppna en lista under Inköpslistor så att varorna syns. För personliga rabatter, välj Startsida längst ned till vänster i appen. Kontrollera butik och dra nedåt för att uppdatera.",
     label: "Kopplingskod", hint: "Använd bara den tillfälliga koden från läsaren på datorn. Logga in hos City Gross i appen.",
     connect: "Läs öppen vy", read: "Läs igen", close: "Koppla från",
     closeError: "Vyn är rensad. Stäng läsaren med Ctrl+C i terminalen eftersom frånkopplingen inte kunde bekräftas.",
@@ -62,12 +66,13 @@ const translations = {
     compare: "Jämför med öppna varor", choose: "Välj en HA-lista", listLabel: "Inköpslista i Home Assistant",
     compareHint: "Jämförelsen letar efter ord på rabattkorten. Kontrollera alltid sort, mängd och villkor i appen.",
     matches: "Liknande text i listan", noMatch: "Inga liknande varunamn hittades på de synliga korten.",
+    missing: "Ingen liknande öppen vara i HA-listan.",
     compareError: "Listan kunde inte läsas. Kontrollera att den är tillgänglig och försök igen.",
     comparing: "Jämför öppna varor…",
     changed: "Datumet har ändrats. Läs igen för att se aktuella rabatter.",
   },
   en: {
-    menu: "Menu", title: "City Gross", intro: "Read from the app",
+    menu: "Menu", title: "City Gross", intro: "Read from the app", preferred: "Preselected list",
     manual: "Your discount", clear: "Close and clear",
     manualHint: "Compare the product name with your list. Check the variety, amount and original terms.",
     manualEnd: "Details cleared. Enter the discount again to continue.",
@@ -75,9 +80,13 @@ const translations = {
     lead: "See the items or personal discounts currently visible in the app. You choose when to read the view.",
     admin: "Only Home Assistant administrators can use the reader.",
     insecure: "Open Home Assistant over HTTPS or via localhost on the computer running the reader.",
-    download: "Download reader", install: "Extract the ZIP on the same computer as the browser and Android emulator.",
-    run: "Run this command in the extracted folder. Replace NAME with the emulator name.",
-    avd: "NAME", open: "Open a list under Inköpslistor so the items are visible. For personal discounts, tap Startsida at the bottom left of the app. Check your store and pull down to refresh.",
+    download: "Download reader", install: "Extract the latest reader on the same computer as the browser and Android emulator.",
+    run: "Keep only your City Gross emulator running. Run this command in the extracted folder.",
+    confirm: "Check the emulator name and HA address in the terminal. If both are correct, type ja and press Enter.",
+    command: "Copy command", copied: "Command copied.",
+    copyFailed: "Select and copy the command manually. The browser did not allow copying.",
+    badOrigin: "The command requires a standard HTTPS address or localhost.",
+    open: "Open a list under Inköpslistor so the items are visible. For personal discounts, tap Startsida at the bottom left of the app. Check your store and pull down to refresh.",
     label: "Pairing code", hint: "Use only the temporary code from the reader on your computer. Sign in to City Gross in the app.",
     connect: "Read open view", read: "Read again", close: "Disconnect",
     closeError: "View cleared. The reader did not confirm disconnection. Stop it with Ctrl+C in the terminal.",
@@ -126,6 +135,7 @@ const translations = {
     compare: "Compare open items", choose: "Choose an HA list", listLabel: "Home Assistant shopping list",
     compareHint: "Compare words on the cards. Check the variety, amount and conditions in the app.",
     matches: "Similar text in your list", noMatch: "No similar item names found on the visible cards.",
+    missing: "No similar open item in the HA list.",
     compareError: "Couldn't read the list. Check that it is available and try again.",
     comparing: "Comparing open items…",
     changed: "The date has changed. Read again for current discounts.",
@@ -159,6 +169,8 @@ const style = `
   button.secondary { background:transparent; color:var(--primary-text-color,#202526);
     border:1px solid var(--divider-color,#c3d1d6); }
   ol button { display:block; margin-top:8px; }
+  ol small { margin-top:6px; }
+  ol small:empty { display:none; }
   button:disabled { opacity:.65; cursor:progress; }
   button:hover:not(:disabled) { box-shadow:inset 0 0 0 100px #7772; }
   :focus-visible { outline:3px solid currentColor; outline-offset:3px; }
@@ -201,6 +213,7 @@ const style = `
   details[open] { padding-bottom:16px; }
   a { color:var(--primary-color,#0076a1); }
   .manual { margin-bottom:16px; }
+  .preferred { margin:0 0 14px; font-weight:500; }
 `;
 
 function node(tag, text, cls) {
@@ -320,9 +333,10 @@ function midnightLimit(start) {
   return start + ((60 - minute) * 60 - second) * 1000 - now.getMilliseconds();
 }
 
-function showMatches(output, summaries, label, manual = false) {
+function showMatches(output, summaries, label, missing, manual = false) {
   const open = summaries.map((summary) => ({ summary, terms: words(summary), variants: percentages(summary) }))
     .filter(({ terms }) => terms.length);
+  const unmatched = [];
   let found = false;
   for (const article of output.querySelectorAll("article")) {
     const fields = [article.querySelector("h3")];
@@ -333,10 +347,16 @@ function showMatches(output, summaries, label, manual = false) {
     const variants = new Set(percentages(text.replace(/\d+(?:[.,]\d+)?\s*%\s*(?:rabatt|på(?=\s|$))/giu, "")));
     const names = open.filter((item) => item.terms.every((word) => terms.has(word)) &&
       item.variants.every((n) => variants.has(n))).map((item) => item.summary);
-    if (!names.length) continue;
+    if (!names.length) {
+      unmatched.push(article);
+      continue;
+    }
     found = true;
     const extra = names.length > 5 ? " · +" + (names.length - 5) : "";
     article.append(node("p", label + " · " + names.slice(0, 5).join(", ") + extra, "similar"));
+  }
+  if (found) {
+    for (const article of unmatched) article.append(node("small", missing, "unmatched"));
   }
   return found;
 }
@@ -364,6 +384,7 @@ class CityGrossAccountPanel extends HTMLElement {
   #copy;
   #app;
   #manual = false;
+  #preferred;
 
   constructor() {
     super();
@@ -378,9 +399,10 @@ class CityGrossAccountPanel extends HTMLElement {
     const lang = value?.language?.startsWith("sv") ? "sv" : "en";
     this.#hass = value;
     if (user === this.#user && lang === this.#lang) {
+      if (this.#preferred && !this.#canCompare(this.#preferred.id)) this.#takePreferredList();
       const selected = this.#section?.querySelector(".compare select")?.value;
-      if (selected && !availableList(selected, value?.states?.[selected])) {
-        this.#section.querySelectorAll(".similar, .compare").forEach((el) => el.remove());
+      if (selected && !this.#canCompare(selected)) {
+        this.#section.querySelectorAll(".similar, .unmatched, .compare").forEach((el) => el.remove());
       }
       return;
     }
@@ -413,6 +435,7 @@ class CityGrossAccountPanel extends HTMLElement {
 
   #leave = () => this.#stop();
   #visibility = () => {
+    if (document.hidden) this.#takePreferredList();
     if ((this.#manual || this.#app) && document.hidden) this.#stop();
     else if (Date.now() >= this.#deadline) this.#stop(this.#t.expired);
   };
@@ -421,6 +444,7 @@ class CityGrossAccountPanel extends HTMLElement {
   };
 
   #stop(reason, revoke = true, manual = false) {
+    this.#takePreferredList();
     if (this.#copy?.writing && this.#user) reason = [reason, this.#t.uncertain].filter(Boolean).join(" ");
     this.#endCopy();
     this.#clearApp();
@@ -447,6 +471,21 @@ class CityGrossAccountPanel extends HTMLElement {
     }
   }
 
+  #canCompare(id) {
+    const h = this.#hass;
+    return this.#user && h?.user?.is_admin && this.#user === h.user.id &&
+      h.connected !== false && h.connection?.connected !== false && availableList(id, h.states?.[id]);
+  }
+
+  #takePreferredList() {
+    const hint = this.#preferred;
+    if (!hint) return;
+    this.#preferred = undefined;
+    clearTimeout(hint.timer);
+    hint.label.remove();
+    if (Date.now() < hint.until && !document.hidden && this.#canCompare(hint.id)) return hint.id;
+  }
+
   #render() {
     this.shadowRoot.querySelector("header")?.remove();
     this.#main?.remove();
@@ -462,6 +501,10 @@ class CityGrossAccountPanel extends HTMLElement {
     this.#section = node("section");
     this.#main.append(this.#section, node("footer", t.privacy));
     this.shadowRoot.append(header, this.#main);
+    // A real user change, including loss of admin access during navigation,
+    // must discard the one-use hint. The element may connect before hass is set.
+    const id = this.#hass?.user && location.pathname.replace(/\/$/, "") === "/citygross-account"
+      ? customElements.get("citygross-shopping-card")?.takeComparisonList?.(this.#user) : undefined;
     if (!this.#user || !window.isSecureContext) {
       this.#section.append(node("p", this.#user ? t.insecure : t.admin));
       return;
@@ -474,12 +517,17 @@ class CityGrossAccountPanel extends HTMLElement {
       return;
     }
 
+    if (id && this.#canCompare(id)) {
+      const name = this.#hass.states[id].attributes?.friendly_name || id;
+      const label = node("p", t.preferred + " · " + name, "preferred");
+      this.#main.prepend(label);
+      this.#preferred = {id, label, until: Date.now() + 600000,
+        timer: setTimeout(() => this.#takePreferredList(), 600000)};
+    }
     const steps = node("ol");
     const install = node("li", t.install);
     install.append(button(t.download, (e) => this.#download(e.currentTarget), "secondary"));
-    const run = node("li", t.run);
-    run.append(node("code", "python citygross_reader.py --ha-origin " + location.origin + " --avd " + t.avd));
-    steps.append(install, run, node("li", t.open));
+    steps.append(install, this.#commandStep(), node("li", t.open));
 
     const form = node("form");
     form.autocomplete = "off";
@@ -516,9 +564,35 @@ class CityGrossAccountPanel extends HTMLElement {
       node("h2", t.intro), node("p", t.lead), steps, form);
   }
 
+  #commandStep() {
+    const t = this.#t;
+    // Browser origins can contain shell metacharacters. Never include a path,
+    // HA credentials, an emulator name or a pairing code in a pasted command.
+    const { origin, hostname, protocol } = location;
+    const local = /^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(hostname);
+    if (!(protocol === "https:" || (local && protocol === "http:")) ||
+        !/^(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])$/.test(hostname)) return node("li", t.badOrigin);
+    const step = node("li", t.run);
+    const command = 'python citygross_reader.py --ha-origin "' + origin + '"';
+    const status = node("small");
+    status.setAttribute("aria-live", "polite");
+    const copy = button(t.command, async () => {
+      if (!copy.isConnected || !this.#sameAdmin()) return;
+      try {
+        await navigator.clipboard.writeText(command);
+        status.textContent = t.copied;
+      } catch {
+        status.textContent = t.copyFailed;
+      }
+    }, "secondary");
+    step.append(node("code", command), copy, status, node("small", t.confirm));
+    return step;
+  }
+
   #showManual(offer) {
     if (!this.isConnected || !this.#user || this.#pair) return;
-    this.#stop();
+    // Replace the unpaired form, keeping the card's choice for this preview.
+    clearTimeout(this.#timer);
     this.#manual = true;
     const t = this.#t;
     const close = button(t.clear, () => this.#stop(), "secondary");
@@ -541,13 +615,8 @@ class CityGrossAccountPanel extends HTMLElement {
     }
     if (app) {
       const t = this.#t;
-      const found = showMatches(output, app.summaries, t.appMatches);
+      const found = showMatches(output, app.summaries, t.appMatches, t.appMissing);
       app.summaries.length = 0;
-      if (found) {
-        for (const card of output.querySelectorAll("article")) {
-          if (!card.querySelector(".similar")) card.append(node("small", t.appMissing));
-        }
-      }
       const result = node("div", "", "compare");
       result.append(node("p", found ? t.appHint : t.noMatch),
         button(t.appClear, () => this.#clearApp(t.appCleared), "secondary"));
@@ -873,6 +942,7 @@ class CityGrossAccountPanel extends HTMLElement {
   }
 
   #addComparison(output, manual) {
+    const preferred = this.#takePreferredList();
     const lists = Object.entries(this.#hass.states || {}).filter(([id, state]) => availableList(id, state));
     if (!lists.length) return;
     const t = this.#t;
@@ -892,11 +962,11 @@ class CityGrossAccountPanel extends HTMLElement {
     const hint = manual ? t.manualHint : t.compareHint;
     const note = node("small", hint);
     note.setAttribute("aria-live", "polite");
-    const clear = () => output.querySelectorAll(".similar").forEach((el) => el.remove());
+    const clear = () => output.querySelectorAll(".similar, .unmatched").forEach((el) => el.remove());
     const compare = button(t.compare, async () => {
       const id = select.value;
       clear();
-      if (!availableList(id, this.#hass.states[id])) {
+      if (!this.#canCompare(id)) {
         note.textContent = t.compareError;
         return;
       }
@@ -910,10 +980,10 @@ class CityGrossAccountPanel extends HTMLElement {
         });
         if (!box.isConnected || Date.now() >= this.#deadline) return;
         const rows = result?.response?.[id]?.items;
-        if (!Array.isArray(rows) || !availableList(id, this.#hass.states[id])) throw Error();
+        if (!Array.isArray(rows) || !this.#canCompare(id)) throw Error();
         const open = rows.filter((item) => item?.status === "needs_action" && safeText(item.summary))
           .map(({ summary }) => summary);
-        const found = showMatches(output, [...new Set(open)], t.matches, manual);
+        const found = showMatches(output, [...new Set(open)], t.matches, t.missing, manual);
         note.textContent = found ? hint : t.noMatch;
       } catch {
         clear();
@@ -922,7 +992,8 @@ class CityGrossAccountPanel extends HTMLElement {
         compare.disabled = select.disabled = false;
       }
     }, "secondary");
-    compare.disabled = true;
+    if (preferred) select.value = preferred;
+    compare.disabled = !select.value;
     select.addEventListener("change", () => {
       clear();
       compare.disabled = !select.value;

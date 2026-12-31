@@ -298,6 +298,44 @@ const markup = `<!doctype html><meta charset="utf-8"><style>body{margin:0}</styl
     document.addEventListener("hass-toggle-menu", () => document.title = "menu");
   </script>`;
 
+test("copying the reader command includes only the HA origin, never the entered pairing code", async t => {
+  const browser = await chromium.launch({ headless: false, slowMo: 55 });
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport: {width:340,height:795}, serviceWorkers:"block"});
+  page.setDefaultTimeout(2500);
+  const unexpected = [];
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin && url.pathname === "/citygross-account") {
+      return route.fulfill({ contentType:"text/html", body:markup });
+    }
+    if (url.origin === origin && ["/panel.js","/personal-offer.js"].includes(url.pathname)) {
+      const file = url.pathname === "/panel.js" ? script : join(__dirname, "../custom_components/citygross/personal-offer.js");
+      return route.fulfill({contentType:"text/javascript", body:readFileSync(file, "utf8")});
+    }
+    unexpected.push(url.pathname);
+    return route.abort();
+  });
+  await page.addInitScript(() => {
+    window.writes = [];
+    Object.defineProperty(navigator, "clipboard", {value: {writeText: async value => {
+      if (window.denied) throw Error("not allowed");
+      writes.push(value);
+    }}});
+  });
+  await page.goto(origin + "/citygross-account?example=ignored#private");
+  await page.getByLabel("Kopplingskod", {exact:true}).fill(pair);
+  const copy = page.getByRole("button", {name:"Kopiera kommando", exact:true});
+  await copy.click();
+  await page.getByText("Kommandot kopierat.", {exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(() => writes), ['python citygross_reader.py --ha-origin "' + origin + '"']);
+  await page.evaluate(() => { window.denied = true; });
+  await copy.click();
+  await page.getByText(/Markera och kopiera kommandot/).waitFor();
+  assert.equal(await page.locator("code").innerText(), await page.evaluate(() => writes[0]));
+  assert.deepEqual(unexpected, []);
+});
+
 test("manual City Gross panel reads never persist credentials or stale results", async (t) => {
   const source = readFileSync(script, "utf8");
   const browser = await chromium.launch({ headless: false, slowMo: 55 });
@@ -413,7 +451,7 @@ test("manual City Gross panel reads never persist credentials or stale results",
   const download = page.waitForEvent("download");
   await button("Hämta läsaren").click();
   assert((await download).suggestedFilename().endsWith(".zip"));
-  assert((await panel.locator("code").innerText()).includes("--ha-origin " + origin));
+  assert.equal(await panel.locator("code").innerText(), 'python citygross_reader.py --ha-origin "' + origin + '"');
   await button("Meny").click();
   assert.equal(await page.title(), "menu");
   for (const invalid of ["123." + key, "65536." + key, pair + "/bad", "53127.short"]) {
@@ -589,8 +627,10 @@ test("manual City Gross panel reads never persist credentials or stale results",
   await absent("Börja om med applistan");
   await absent(card.title);
   assert.equal(await panel.locator("select, article, [role=alert]").count(), 0);
-  await read(offers);
+  await read({state:"offers",offers:[card, {...card, title:"Potatis"}]});
   await visible(card.title);
+  const missing = "Ingen liknande öppen vara i HA-listan.";
+  await absent(missing);
   const selector = page.getByLabel("Inköpslista i Home Assistant");
   const compare = button("Jämför med öppna varor");
   assert.equal(await selector.locator("option").count(), 5);
@@ -609,6 +649,8 @@ test("manual City Gross panel reads never persist credentials or stale results",
   assert.equal(await page.evaluate(() => window.queries), undefined);
   await compare.click();
   await visible("Liknande text i listan · 2 l Havredryck");
+  await visible(missing);
+  assert.equal(await panel.locator("article").last().getByText(missing, {exact:true}).count(), 1);
   await absent("Havredryck Eko");
   await absent("Havredryck 10 %");
   await absent("3 st Havredryck");
@@ -619,8 +661,10 @@ test("manual City Gross panel reads never persist credentials or stale results",
   }]);
   await selector.selectOption("todo.spare");
   await absent("2 l Havredryck");
+  await absent(missing);
   await compare.click();
   await visible("Inga liknande varunamn hittades på de synliga korten.");
+  await absent(missing);
   await read({ state: "offers", offers: [{ ...card, title: "Kanel" }] });
   await selector.selectOption("todo.shopping");
   await compare.click();

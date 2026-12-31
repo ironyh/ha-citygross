@@ -16,16 +16,17 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 from xml.etree import ElementTree as ET
 
 if TYPE_CHECKING or __package__:
-    from .citygross_loopback import create_bridge
+    from .citygross_loopback import _validate_origin, create_bridge
 else:
-    from citygross_loopback import create_bridge
+    from citygross_loopback import _validate_origin, create_bridge
 
 
 PACKAGE = "se.radx.citygross"
+AVD_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}")
 MAX_SCREEN = 1024 * 1024
 UNSAFE = re.compile(
     r"//|www\.|[<>@]|(?:\d[\s-]?){5}|\b(?:\w*(?:kod|code)(?:en)?|pin|lösenord|inlösen|voucher\s*(?:id|nbr))\b"
@@ -275,7 +276,9 @@ def read_view(xml: bytes, today: date) -> dict:
 def only_emulator(devices: bytes) -> str:
     """Refuse ambiguity. Physical devices are never selected."""
     emulators = [
-        line.split() for line in devices.splitlines() if line.startswith(b"emulator-")
+        line.split()
+        for line in devices.splitlines()
+        if line.lstrip().startswith(b"emulator-")
     ]
     if len(emulators) != 1:
         raise Unavailable
@@ -289,20 +292,71 @@ def only_emulator(devices: bytes) -> str:
     return target[0].decode("ascii")
 
 
-def capture(run: Callable[..., bytes], avd: str) -> dict:
+class _Target(NamedTuple):
+    serial: str
+    transport: str | None
+
+
+def _target(devices: bytes) -> _Target:
+    """Track reconnects where adb supplies a transport ID, never a phone's ID."""
+    serial = only_emulator(devices)
+    row = next(
+        line for line in devices.splitlines() if line.lstrip().startswith(b"emulator-")
+    )
+    ids = [part for part in row.split()[2:] if part.startswith(b"transport_id:")]
+    if not ids:
+        return _Target(serial, None)
+    if len(ids) != 1 or devices.split().count(ids[0]) != 1:
+        raise Unavailable
+    transport = ids[0].removeprefix(b"transport_id:")
+    if not re.fullmatch(rb"[1-9]\d{0,19}", transport) or int(transport) >= 2**64:
+        raise Unavailable
+    return _Target(serial, transport.decode("ascii"))
+
+
+def _play_emulator(
+    run: Callable[..., bytes], avd: str | None = None, pinned: _Target | None = None
+) -> tuple[_Target, str]:
+    """Verify a single Play emulator without inspecting its screen."""
+    target = _target(run("devices", "-l"))
+    if avd is None and target.transport is None:
+        # A name and port may both be reused after a reconnect at the prompt.
+        raise Unavailable
+    if pinned is not None and pinned != target:
+        raise Unavailable
+    serial = target.serial
+
+    reply = (
+        run("-s", serial, "emu", "avd", "name").replace(b"\r\r\n", b"\n").splitlines()
+    )
+    if len(reply) != 2 or reply[1] != b"OK":
+        raise Unavailable
+    name = reply[0].decode("ascii", "replace")
+    if (
+        not AVD_NAME.fullmatch(name)
+        or (avd is not None and name != avd)
+        or run("-s", serial, "shell", "getprop", "ro.kernel.qemu").strip() != b"1"
+        or run("-s", serial, "shell", "pm", "list", "packages", "-i", PACKAGE).split()
+        != [b"package:se.radx.citygross", b"installer=com.android.vending"]
+    ):
+        raise Unavailable
+    return target, name
+
+
+def capture(
+    run: Callable[..., bytes], avd: str, *, pinned: _Target | None = None
+) -> dict:
     """Check the emulator, Play installation and foreground on every read."""
-    serial = only_emulator(run("devices", "-l"))
+    target, _ = _play_emulator(run, avd, pinned)
+    # A serial is an emulator port that can be reused between focus and dump.
+    # Never retry a failed transport by serial. Only legacy manual mode can
+    # reach this point without a transport ID.
+    selector = ("-t", target.transport) if target.transport else ("-s", target.serial)
 
     def call(*args: str) -> bytes:
-        return run("-s", serial, *args).strip()
+        return run(*selector, *args).strip()
 
-    if (
-        call("emu", "avd", "name").split() != [avd.encode("ascii"), b"OK"]
-        or call("shell", "getprop", "ro.kernel.qemu") != b"1"
-        or call("shell", "pm", "list", "packages", "-i", PACKAGE).split()
-        != [b"package:se.radx.citygross", b"installer=com.android.vending"]
-        or call("shell", FOCUS) != b"foreground"
-    ):
+    if call("shell", FOCUS) != b"foreground":
         raise Unavailable
     raw = call("exec-out", "uiautomator", "dump", "/dev/tty")
     if call("shell", FOCUS) != b"foreground":
@@ -316,16 +370,20 @@ def capture(run: Callable[..., bytes], avd: str) -> dict:
         today = date.fromisoformat(stamp.decode("ascii"))
     except ValueError:
         raise Unavailable from None
+    if pinned is not None and _target(run("devices", "-l")) != pinned:
+        raise Unavailable
     return read_view(raw, today)
 
 
-def read_emulator(adb: Path, avd: str, active: Callable[[], bool]) -> dict:
-    """Keep the entire foreground check and read inside the UI's deadline."""
+def _adb_runner(
+    adb: Path, active: Callable[[], bool] | None = None
+) -> Callable[..., bytes]:
+    """Bound each discovery or paired read by a single deadline."""
     deadline = monotonic() + 12
 
     def run(*command: str) -> bytes:
         remaining = deadline - monotonic()
-        if remaining <= 0 or not active():
+        if remaining <= 0 or (active is not None and not active()):
             raise Unavailable
         return subprocess.run(
             [str(adb), "-H", "127.0.0.1", "-P", "5037", *command],
@@ -336,7 +394,14 @@ def read_emulator(adb: Path, avd: str, active: Callable[[], bool]) -> dict:
             check=True,
         ).stdout
 
-    return capture(run, avd)
+    return run
+
+
+def read_emulator(
+    adb: Path, avd: str, active: Callable[[], bool], *, pinned: _Target | None = None
+) -> dict:
+    """Keep the entire foreground check and read inside the UI's deadline."""
+    return capture(_adb_runner(adb, active), avd, pinned=pinned)
 
 
 def main() -> int:
@@ -346,7 +411,9 @@ def main() -> int:
     parser.add_argument(
         "--ha-origin", required=True, help="HA:s HTTPS-adress utan sökväg"
     )
-    parser.add_argument("--avd", required=True, help="Namnet på den separata emulatorn")
+    parser.add_argument(
+        "--avd", help="Ange emulatorns namn eller bekräfta det i terminalen."
+    )
     parser.add_argument(
         "--adb", type=Path, help="Absolut sökväg till Android SDK:s adb"
     )
@@ -360,19 +427,60 @@ def main() -> int:
     adb = args.adb or sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")
     if not (adb.is_absolute() and adb.is_file() and adb.name in ("adb.exe", "adb")):
         parser.error("Ange en absolut sökväg till Android SDK:s adb med --adb.")
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}", args.avd):
+    avd = args.avd
+    if avd is not None and not AVD_NAME.fullmatch(avd):
         parser.error("Ogiltigt namn på emulatorn.")
-    if not sys.stdout.isatty():
+    if (
+        not sys.stdout
+        or not sys.stdout.isatty()
+        or (avd is None and (not sys.stdin or not sys.stdin.isatty()))
+    ):
         parser.error("Kör läsaren i ett eget terminalfönster utan omdirigering.")
+    try:
+        _validate_origin(args.ha_origin)
+    except ValueError:
+        parser.error(
+            "Ange HA-adressen utan sökväg, till exempel https://ha.example.org"
+        )
+
+    pinned = None
+    if avd is None:
+        try:
+            pinned, avd = _play_emulator(_adb_runner(adb))
+            # input(prompt) can send the emulator name to redirected stderr.
+            print(
+                f"Använd emulatorn {avd} för {args.ha_origin}? "
+                "Skriv ja och tryck på Retur. ",
+                end="",
+                flush=True,
+            )
+            answer = sys.stdin.readline()
+            if answer.strip().casefold() != "ja":
+                print("Avbrutet. Ingen anslutning öppnades.")
+                return 1
+            # A user can spend minutes at the prompt. Detect a switched emulator.
+            _play_emulator(_adb_runner(adb), avd, pinned)
+        except KeyboardInterrupt:
+            print("Avbrutet. Ingen anslutning öppnades.")
+            return 1
+        except (OSError, UnicodeError, subprocess.SubprocessError, Unavailable):
+            parser.error(
+                "Kontrollera att exakt en emulator körs och att City Gross "
+                "är installerad från Google Play. För äldre Android SDK "
+                "Platform Tools kan du ange emulatorns namn med --avd NAMN."
+            )
 
     try:
         bridge = create_bridge(
-            args.ha_origin, lambda: read_emulator(adb, args.avd, bridge.active)
+            args.ha_origin,
+            lambda: read_emulator(adb, avd, bridge.active, pinned=pinned),
         )
     except (ValueError, OSError):
         parser.error("Kontrollera HA-adressen och att datorn kan öppna en lokal port.")
     with bridge:
-        print("Öppna en inköpslista eller Personliga rabatter i den officiella appen.")
+        print(
+            "Öppna en inköpslista eller visa personliga rabatter på Startsida i City Gross."
+        )
         print("Ange koden bara i City Gross-panelen på", args.ha_origin)
         print(f"Kopplingskod: {bridge.server_port}.{bridge.pairing_key}")
         print("Aktiv i högst tio minuter. Avsluta direkt med Ctrl+C.")

@@ -3,7 +3,7 @@
 Jämför din inköpslista med veckans webberbjudanden hos City Gross. Välj en eller flera svenska butiker och använd din vanliga att göra-lista i Home Assistant eller skapa en separat lista för varje butik. Du behöver inget City Gross-konto.
 
 - Se antalet aktuella prisrader, hur många som kräver PRIO och en länk till butikens reklamblad.
-- Lägg till **City Gross** på kontrollpanelen. Se upp till fem förslag per öppen vara, förpackning, villkor och möjlig besparing.
+- Lägg till **City Gross** på kontrollpanelen. Se upp till fem förslag per öppen vara och vad den mängd du vill köpa kan kosta med och utan PRIO.
 - Jämför en egen varurabatt med öppna varor i webbläsaren. Du behöver varken dela rabattkoden eller installera en emulator för att skriva in rabatten själv.
 - Kopiera en delad inköpslista eller välj enstaka öppna varor från en synlig appvy. Granska importen och behåll befintliga avbockningar.
 - Jämför en öppen lista i appen med synliga personliga rabattkort utan att kopiera varorna till HA. Den här betafunktionen kräver en Android-emulator.
@@ -16,7 +16,7 @@ Inofficiell integration för Home Assistant 2026.12 eller senare. Projektet är 
 
 [![Öppna City Gross i Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=ironyh&repository=ha-citygross&category=integration)
 
-Öppna länken som administratör. Om Marketplace ber dig lägga till en egen källa ansluter du GitHub och godkänner `ironyh/ha-citygross` som **integration**. Välj **Installera** och följ anvisningarna. Du kan också lägga till `https://github.com/ironyh/ha-citygross` via länk i Marketplace.
+Öppna länken som administratör eller sök efter **citygross** utan mellanslag i Marketplace. Välj integrationen **City Gross** från `ironyh/ha-citygross`, tryck på **Installera** och följ anvisningarna. Du väljer butik efter installationen.
 
 <details>
 <summary>Manuell installation från GitHub</summary>
@@ -33,12 +33,13 @@ Hämta `citygross-<version>.zip` under **Assets** i [senaste utgåvan](https://g
 2. Öppna **Att-göra-listor**. Varje butik får en egen lista där du kan lägga till, döpa om, flytta, bocka av och ta bort varor. Har du redan en lista i Home Assistant kan du gå direkt till nästa steg.
 3. Ladda om sidan efter att du lagt till den första butiken eller uppdaterat integrationen. Öppna en redigerbar kontrollpanel och välj **Redigera kontrollpanel → Lägg till kort → Efter kort**. Sök efter **City Gross**, välj butik och inköpslista och spara. Du behöver ingen separat kortinstallation.
 4. Välj **Med erbjudande** för att bara se träffarna. Tryck på en vara för att läsa villkor, jämförpris och andra förslag. **Öppna listan** går till rätt lista i HA där du kan redigera och bocka av.
+5. Som administratör kan du välja **Personliga rabatter** på kortet via HTTPS eller localhost. I samma flik får du listan förvald för nästa jämförelse. Kontrollera valet och tryck på **Jämför med öppna varor** när du har en rabatt att jämföra. Du kan byta lista först. Förvalet styr aldrig vart varor kopieras.
 
 **Om du tar bort en butik raderas också butikens lokala lista.** Gör en säkerhetskopia först. Andra HA-listor berörs inte. En vanlig omladdning behåller listan.
 
-![City Gross-kortet med förpackningar, flerköpsvillkor och kilopris](docs/inkopslista.png)
+![Två pizzadegar kostar 29,90 kr med PRIO och 34 kr utan. Kortet visar också priser för tre smörpaket, fem flaskor och 400 gram frukt.](docs/inkopslista.png)
 
-*Exempel från Home Assistant med påhittad lista. Priserna i bilden är ett stickprov från den 29 december 2026.*
+*Exempel från Home Assistant med påhittad lista och webbpriser den 31 december 2026.*
 
 Kortet jämför listan när det visas, när HA rapporterar en ändring av listans tillstånd och senast efter en timme. Tryck på **Uppdatera** efter en namnändring som inte ändrade antalet varor. Om prissensorn blir otillgänglig finns länken till listan kvar. Jämförelsen återupptas när priserna är tillbaka. Varje användare behöver läsrättighet till den valda listan. Kortet visar öppna varunamn för den som kan se skärmen.
 
@@ -108,11 +109,17 @@ Varje erbjudande innehåller namn, märke, förpackning, pris med eventuell pant
 
 Sökningen jämför ord i namn, märke och förpackning. Den prioriterar rätt förpackning och kan använda varugruppen för att skilja exempelvis smör från chips med smörsmak. Skriver du ”Mjölk 3 %” måste 3 procent framgå i erbjudandets namn eller förpackningstext. ”Prinskorv” kan ge ”Julprinskorv” och ”Cola Zero” kan ge flera smaker. Kända webberbjudanden märkta enbart för nätet utelämnas från listförslagen. De finns kvar i `get_offers`.
 
-Skriv gärna **2 st kaffe 500 g**. Kortet kan då jämföra paket om 500 g och se att två paket räcker för ett flerköp. Om två paket kostar 89 kr tillsammans och ordinarie pris är 50 kr styck är besparingen 11 kr på två. Vid enbart ett paket visas köpkravet. Pant ingår inte i besparingen. En kilorabatt anges per kilo. Beloppen summeras aldrig över listan.
+Skriv gärna **3 st kaffe 500 g**. Om två paket kostar 89 kr tillsammans och ett paket kostar 50 kr ordinarie blir det **139 kr för tre**. Öppna raden för att se vilket erbjudande som används och hur mycket som ligger utanför erbjudandet. Vid enbart ett paket visas köpkravet. För en viktvara kan du skriva **400 g mangostan**. Kortet räknar då på 0,4 kg.
+
+**Lägst för samma vara** jämför beräknade priser för samma produkt och mängd. Om PRIO är billigast och ett öppet erbjudande finns visas också priset utan PRIO. I exemplet ovan kostar två pizzadegar 4,10 kr mindre med PRIO. Rabatterna läggs aldrig ihop.
+
+Känd pant ingår i radpriset och redovisas när du öppnar raden. Besparingen gäller per kampanjköp eller kilo och räknas utan pant. Om mängden är oklar, den angivna förpackningen inte stämmer eller ett nödvändigt pris saknas visas kampanjvillkoren utan beräknad summa. Flera rader kan dela samma köpgräns. Kortet summerar därför aldrig hela listan.
 
 Varje förslag har ett `pricing`-objekt. `total` är kampanjpriset för `quantity` enheter av typen `unit`. `ordinary` avser en enhet och `saving` ett helt kampanjköp eller ett kilo i kronor. `limit` gäller per kvitto. `comparison`, `comparison_unit` och `deposit` ger jämförpris, jämförelseenhet och pant när uppgifterna finns. Okända belopp är `null`.
 
 I `match_list` anger `fit.pack` hur storleken stämmer (`exact`, `different`, `unknown`). `fit.requested` är tolkat antal eller vikt i kg. `fit.quantity` anger om mängden räcker för minst ett kampanjköp (`enough`, `short`, `unknown`). `valid_until` är nästa prisutgång eller svenska midnatt, beroende på vad som inträffar först. Gör en ny jämförelse då.
+
+Förslag som går att beräkna får också `row_cost`. Där är `total` priset i kronor för hela raden inklusive `deposit` i pant. `regular` är antal eller kilo till ordinarie pris. `best` kräver minst två jämförbara priser och ett ensamt lägsta pris. `public_total` finns när ett billigare PRIO-förslag kan jämföras med ett synligt erbjudande utan medlemskrav. Vid motstridiga prisuppgifter eller okänd pant sätts `pricing.uncertain` och `row_cost` utelämnas.
 
 ## Läsa en öppen vy i City Gross-appen (beta)
 
@@ -125,10 +132,13 @@ Den frivilliga administratörspanelen visar en ögonblicksbild av en öppen appv
 Du behöver en betrodd dator med Python 3.11 eller senare, Android SDK Platform Tools och en separat Android-emulator med Google Play. Kör en enda emulator. Använd [City Gross från Google Play](https://play.google.com/store/apps/details?id=se.radx.citygross). Läsaren väljer aldrig en fysisk telefon. Öppna HA på samma dator via HTTPS eller med en lokal adress som `http://127.0.0.1:8123`.
 
 1. Logga själv in i appen. Välj **Inköpslistor** och öppna en lista så att varorna syns. För **Personliga rabatter** väljer du **Startsida** längst ned till vänster. Kontrollera butik, dra nedåt för att uppdatera och visa hela rabattkortet om det finns. Fliken **Erbjudanden** visar butikens kampanjer, däribland allmänna PRIO-priser. Appens butiksval är fristående från HA:s.
-2. Öppna **City Gross** i HA:s sidomeny, välj **Hämta läsaren** och packa upp zip-filen på datorn. Granska filerna innan du kör dem. Kör kommandot som panelen visar i den uppackade mappen. Byt ut `NAMN` mot emulatorns namn. Vid behov anger du den absoluta sökvägen till Android SDK:s `adb` med `--adb`.
-3. Ange läsarens tillfälliga kopplingskod i panelen och välj **Läs öppen vy**. Dela aldrig koden. Webbläsaren kan fråga om åtkomst till datorns lokala nätverk. Använd bara din egen betrodda HA-adress.
-4. Välj ett av alternativen nedan. Om du byter vy, rullar eller ändrar något i appen behöver du läsa vyn på nytt. En okänd vy, ett saknat kort eller en avbruten läsning ger inget antal.
-5. Välj **Koppla från** när du är klar. Om läsaren fortfarande körs avslutar du den med **Ctrl+C**. Koden slutar fungera efter högst tio minuter. Frånkoppling påverkar inte din inloggning i City Gross.
+2. Öppna **Personliga rabatter** på kortet eller **City Gross** i sidomenyn. Välj **Hämta läsaren** och packa upp filen. Hämta den på nytt efter uppdatering. Äldre läsare kräver att du själv anger emulatorns namn.
+3. Granska filerna. Välj **Kopiera kommando** och kör det i en terminal i den uppackade mappen. Kontrollera emulatorns namn och HA-adressen i terminalen. Skriv `ja` och tryck på Retur om båda stämmer. Ingen appvy läses vid start.
+4. Ange läsarens tillfälliga kopplingskod i panelen och välj **Läs öppen vy**. Dela aldrig koden. Webbläsaren kan fråga om åtkomst till datorns lokala nätverk. Använd bara din egen betrodda HA-adress.
+5. Välj ett av alternativen nedan. Om du byter vy, rullar eller ändrar något i appen behöver du läsa vyn på nytt. En okänd vy, ett saknat kort eller en avbruten läsning ger inget antal.
+6. Välj **Koppla från** när du är klar. Om läsaren fortfarande körs avslutar du den med **Ctrl+C**. Koden slutar fungera efter högst tio minuter. Frånkoppling påverkar inte din inloggning i City Gross.
+
+**Om läsaren inte hittar emulatorn** behöver bara en emulator köras och appen vara installerad från Google Play. Ange vid behov den absoluta sökvägen till Android SDK:s `adb` med `--adb`. Du kan ange namnet manuellt med `--avd NAMN` sist i kommandot. Ersätt då `NAMN` med rätt namn. Om du startar om emulatorn bör du starta om läsaren också.
 
 ### Jämför applistan med appens rabatter
 
@@ -182,11 +192,11 @@ Unofficial Home Assistant integration for City Gross grocery stores in Sweden. R
 
 Choose one or more City Gross stores in Sweden. Each has an editable local to-do list. Use **Configure** to paste shared list text and confirm the number of additions. This copies items once. Removing the store deletes its local list. Run **Match shopping list** in Developer Tools → Actions to compare incomplete items from any accessible HA list with online offers including public PRIO prices. In-store prices may differ.
 
-After adding your first store, reload the browser and search for **City Gross** in the dashboard card picker. Choose a store and a to-do list. Select a row to compare pack sizes, member prices, limits and alternatives. Savings are per qualifying purchase or kilogram, excluding deposits. Open the list in HA to edit items.
+After adding your first store, reload the browser and search for **City Gross** in the dashboard card picker. Choose a store and a to-do list. Specify a quantity and pack size, such as **3 st kaffe 500 g**, for an estimated row total including deposits. Open the row to check purchase limits, full-price units and the difference between competing PRIO and public prices for that product. Savings are per qualifying purchase or kilogram, excluding deposits. Open the list in HA to edit items.
 
-Administrators can use **City Gross → Compare your own discount** in the sidebar. Enter a product name, amount, unit and expiry date. Never paste codes or messages. This comparison stays in your browser and needs no emulator.
+Administrators can open **Personal discounts** on the card over HTTPS or localhost. This suggests the card's list once in the same tab. Check or change it, then choose **Compare open items**. Copying items requires picking a separate destination. You can also use **City Gross → Compare your own discount** in the sidebar. Enter a product name, amount, unit and expiry date. Never paste codes or messages. This comparison stays in your browser and needs no emulator.
 
-The optional app reader requires the official app on a dedicated Google Play emulator, Python 3.11+, Android SDK Platform Tools and a trusted HTTPS or loopback HA browser on the same computer. Sign in only in the app. Download the current reader, run the command shown in the panel, then enter its temporary pairing code.
+The optional app reader requires the official app on a dedicated Google Play emulator, Python 3.11+, Android SDK Platform Tools and a trusted HTTPS or loopback HA browser on the same computer. Sign in only in the app. Download the latest reader, extract the ZIP and run the command shown in the panel. Check the single running emulator and HA address in the terminal before typing `ja` to confirm. For manual selection, append `--avd NAME` with the correct emulator name. Enter the temporary pairing code in the panel to request a read.
 
 Open a list under **Inköpslistor**, read it and choose **Compare with app discounts**. Keep the tab visible. Tap **Startsida** at the bottom left of the app to see personal cards. **Erbjudanden** shows store promotions. Check that the account and store are unchanged and choose **Read discounts and compare**. This local comparison expires within three minutes of the list read. To use an HA list instead, read the cards first and select a list in HA.
 

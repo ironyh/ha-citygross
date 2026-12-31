@@ -10,6 +10,199 @@ match_items = run_path(
 
 
 class MatchingTests(unittest.TestCase):
+    def test_compare_two_packages_of_the_same_product_not_a_cheaper_other_size(self):
+        dough = {
+            "id": "100_ST:bundle",
+            "name": "Pizzadeg med surdeg",
+            "subtitle": "350 g",
+            "member": False,
+            "pricing": {"quantity": 2, "unit": "st", "total": 34},
+        }
+        member = {
+            **dough,
+            "id": "100_ST:member",
+            "member": True,
+            "pricing": {"quantity": 1, "unit": "st", "total": 14.95},
+        }
+        small = {**member, "id": "101_ST:other", "subtitle": "300 g"}
+        catalog = [small, dough, member]
+        two, one, unknown = match_items(
+            ["2 st Pizzadeg 350 g", "1 st Pizzadeg 350 g", "Pizzadeg 350 g"], catalog
+        )
+        self.assertEqual(
+            [o["id"] for o in two["offers"]],
+            ["100_ST:member", "100_ST:bundle", "101_ST:other"],
+        )
+        self.assertEqual(
+            [o.get("row_cost") for o in two["offers"]],
+            [
+                {
+                    "total": 29.90,
+                    "deposit": 0,
+                    "regular": 0,
+                    "best": True,
+                    "public_total": 34,
+                },
+                {"total": 34, "deposit": 0, "regular": 0, "best": False},
+                None,
+            ],
+        )
+        self.assertTrue(two["offers"][0]["member"])
+        self.assertFalse(one["offers"][0]["row_cost"]["best"])
+        self.assertNotIn("public_total", one["offers"][0]["row_cost"])
+        self.assertNotIn("row_cost", one["offers"][1])
+        self.assertTrue(all("row_cost" not in o for o in unknown["offers"] + catalog))
+
+    def test_member_comparison_requires_a_lower_price_for_that_product(self):
+        tea = {
+            "id": "a:public",
+            "name": "Te",
+            "member": False,
+            "pricing": {"unit": "st", "quantity": 1, "total": 25},
+        }
+        member = {**tea, "id": "a:member", "member": True}
+        other = {**tea, "id": "b:public"}
+        for catalog in (
+            [member, tea],
+            [member, other],
+            [member, {**member, "id": "a:other"}],
+            [member, {**tea, "pricing": {**tea["pricing"], "total": 20}}],
+        ):
+            offers = match_items(["2 st te"], catalog)[0]["offers"]
+            self.assertTrue(all("public_total" not in o["row_cost"] for o in offers))
+        cheaper = {**member, "pricing": {**tea["pricing"], "total": 18}}
+        options = [other, member, cheaper, tea]
+        result = match_items(["2 st te"], options)[0]["offers"]
+        self.assertEqual(
+            [o["row_cost"].get("public_total") for o in result], [None, 50, None, None]
+        )
+
+    def test_exact_count_buys_whole_bundles_then_regular_units_and_pays_all_deposits(
+        self,
+    ):
+        pricing = {
+            "unit": "st",
+            "quantity": 3,
+            "total": 49.95,
+            "ordinary": 18.85,
+            "deposit": 3,
+            "limit": 2,
+        }
+        cola = {"name": "Cola", "subtitle": "1,5 l", "pricing": pricing}
+        one, three, four, eight = match_items(
+            ["1 st Cola", "3 st Cola", "4 st Cola", "8 st Cola"], [cola]
+        )
+        self.assertNotIn("row_cost", one["offers"][0])
+        self.assertEqual(
+            [row["offers"][0]["row_cost"] for row in (three, four, eight)],
+            [
+                {"total": 58.95, "deposit": 9, "regular": 0, "best": False},
+                {"total": 80.80, "deposit": 12, "regular": 1, "best": False},
+                {"total": 161.60, "deposit": 24, "regular": 2, "best": False},
+            ],
+        )
+        no_reference = {**cola, "pricing": {**pricing, "ordinary": None}}
+        for item in ("4 st Cola", "9 st Cola"):
+            offer = match_items([item], [no_reference])[0]["offers"][0]
+            self.assertNotIn("row_cost", offer)
+
+    def test_scale_by_actual_weight_round_in_ore_and_cap_the_weight_discount(self):
+        pricing = {
+            "unit": "kg",
+            "quantity": 1,
+            "total": 49.95,
+            "ordinary": 79.90,
+            "limit": 2,
+        }
+        meat = {"name": "Färs", "subtitle": "CA500g", "pricing": pricing}
+        half, over, pieces, uncertain = match_items(
+            ["500 g färs", "2,5 kg färs", "2 st färs", "ca 500g färs"], [meat]
+        )
+        self.assertEqual(
+            half["offers"][0]["row_cost"],
+            {"total": 24.98, "deposit": 0, "regular": 0, "best": False},
+        )
+        self.assertEqual(
+            over["offers"][0]["row_cost"],
+            {"total": 139.85, "deposit": 0, "regular": 0.5, "best": False},
+        )
+        for row in (pieces, uncertain):
+            self.assertNotIn("row_cost", row["offers"][0])
+        for changes in ({"deposit": 2}, {"ordinary": None}, {"quantity": 2}):
+            unsafe = {**meat, "pricing": {**pricing, **changes}}
+            offer = match_items(["2,5 kg färs"], [unsafe])[0]["offers"][0]
+            self.assertNotIn("row_cost", offer)
+
+    def test_keep_public_comparison_visible_with_a_five_offer_limit(self):
+        tea = {
+            "id": "a:public",
+            "name": "Te",
+            "member": False,
+            "pricing": {"unit": "st", "quantity": 1, "total": 25},
+        }
+        unrelated = [
+            {**tea, "id": f"{key}:public", "pricing": {**tea["pricing"], "total": 10}}
+            for key in "bcde"
+        ]
+        member = {
+            **tea,
+            "id": "a:member",
+            "member": True,
+            "pricing": {**tea["pricing"], "total": 20},
+        }
+        row = match_items(["2 st te"], [tea, *unrelated, member])[0]
+        self.assertEqual(
+            [o["id"] for o in row["offers"]],
+            ["a:member", "a:public", "b:public", "c:public", "d:public"],
+        )
+        self.assertEqual(
+            [o["row_cost"]["best"] for o in row["offers"]],
+            [True, False, False, False, False],
+        )
+        # With one place left, retain the cheaper offer. A single visible
+        # price cannot substantiate the comparison label or a public total.
+        last = match_items(["2 st te"], [*unrelated, tea, member])[0]["offers"][-1]
+        self.assertEqual(last["id"], "a:member")
+        self.assertEqual(last["row_cost"]["total"], 40)
+        self.assertFalse(last["row_cost"]["best"])
+        self.assertNotIn("public_total", last["row_cost"])
+
+    def test_never_price_a_partial_quantity_from_ambiguous_numbers(self):
+        catalog = [
+            {
+                "name": "Kaffe",
+                "subtitle": "500g",
+                "pricing": {"unit": unit, "quantity": 1, "total": 20},
+            }
+            for unit in ("st", "kg")
+        ]
+        for item in (
+            "-2 st kaffe",
+            "kaffe 2 500 st",
+            "500g + 500 g kaffe",
+            "2,5×500 g kaffe",
+            "2 st kaffe 500g + 250g",
+            "kaffe 0,001g",
+            ",5 kg kaffe",
+            ".5 kg kaffe",
+            "kaffe ,5kg",
+            "2 x .5 kg kaffe",
+        ):
+            with self.subTest(item=item):
+                row = match_items([item], catalog)[0]
+                self.assertTrue(row["offers"])
+                self.assertTrue(all("row_cost" not in o for o in row["offers"]))
+
+    def test_incomplete_decimal_in_pack_label_never_confirms_a_larger_pack(self):
+        tea = {
+            "name": "Te",
+            "subtitle": ",5 kg",
+            "pricing": {"unit": "st", "quantity": 1, "total": 70},
+        }
+        row = match_items(["2 st te 5 kg"], [tea])[0]["offers"][0]
+        self.assertEqual(row["fit"]["pack"], "unknown")
+        self.assertNotIn("row_cost", row)
+
     def test_imported_recipe_units_are_not_package_counts(self):
         for item, name in (
             ("1 påse Äpplen", "Äpplen"),

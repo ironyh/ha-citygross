@@ -129,6 +129,8 @@ def _pricing(prices: dict, promo: dict, unit: str, deposit: object) -> dict:
         details.get("comparativePriceUnit")
     )
     comparison = _amount(details.get("comparativePrice")) if comparison_unit else None
+    deposit_amount = _amount(deposit)
+    uncertain = deposit != 0 and deposit_amount is None
     if "price" in details:
         # A rounded per-item figure may drift by half an öre per item.
         each = _amount(details["price"])
@@ -136,12 +138,14 @@ def _pricing(prices: dict, promo: dict, unit: str, deposit: object) -> dict:
             Decimal("0.005") * qty
         ):
             comparison = saving = None
+            uncertain = True
     return {
         "quantity": qty,
         "unit": unit,
         "total": total,
         "limit": promo.get("maxAppliedPerReceipt") or None,
-        "deposit": _amount(deposit),
+        "deposit": deposit_amount,
+        **({"uncertain": True} if uncertain else {}),
         "ordinary": ordinary,
         "saving": saving,
         "comparison": comparison,
@@ -164,7 +168,15 @@ def _product_offers(item: dict, now: datetime) -> list[dict]:
         for entry in images
         if isinstance(entry, dict)
     )
-    deposit = (item.get("returnablePackageDepositInformation") or {}).get("salesPrice")
+    deposit_info = item.get("returnablePackageDepositInformation")
+    # Distinguish no deposit from an indicated deposit with a missing amount.
+    deposit: object = 0
+    if deposit_info is not None:
+        deposit = (
+            deposit_info.get("salesPrice") if isinstance(deposit_info, dict) else None
+        )
+        if type(deposit) not in (int, float):
+            deposit = None  # In particular, False is not the price zero.
     category = item.get("category")
     result = []
     prices = item["productStoreDetails"]["prices"]
@@ -212,7 +224,7 @@ def _product_offers(item: dict, now: datetime) -> list[dict]:
                 "brand": (item.get("brand") or "").strip(),
                 "category": category.strip() if isinstance(category, str) else "",
                 "subtitle": (item.get("subtitle") or "").strip(),
-                "price": price + (" + pant" if deposit else ""),
+                "price": price + (" + pant" if deposit != 0 else ""),
                 "pricing": _pricing(prices, promo, unit, deposit),
                 "member": promo["membersOnly"],
                 "valid_from": start.date().isoformat(),

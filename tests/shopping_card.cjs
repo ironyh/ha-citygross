@@ -42,6 +42,10 @@ async function dashboard(t) {
     if (url.origin === origin && url.pathname === "/shopping-card.js") {
       return route.fulfill({ contentType: "text/javascript", body: source });
     }
+    if (url.origin === origin && ["/account-panel.js", "/personal-offer.js"].includes(url.pathname)) {
+      return route.fulfill({ contentType: "text/javascript",
+        body: readFileSync(join(__dirname, "../custom_components/citygross", url.pathname.slice(1)), "utf8") });
+    }
     external.push(url.hostname);
     return route.abort();
   });
@@ -77,6 +81,157 @@ async function dashboard(t) {
   const refresh = () => page.getByRole("button",{name:"Uppdatera"}).click();
   return {page, text, refresh};
 }
+
+test("the private shortcut suggests only the admin's list once and waits for confirmation", async (t) => {
+  const { page } = await dashboard(t);
+  const shortcut = page.getByRole("link", {name: "Personliga rabatter", exact: true});
+  assert.equal(await shortcut.count(), 0);
+  await page.evaluate(async () => {
+    await import("/account-panel.js");
+    window.openPanel = () => {
+      const panel = document.createElement("citygross-account-panel");
+      panel.hass = window.hass;
+      document.body.replaceChildren(panel);
+    };
+    window.addEventListener("location-changed", () => {
+      if (location.pathname === "/citygross-account") openPanel();
+    });
+    hass.user.is_admin = true;
+    hass.states["todo.other"] = {state: "1", attributes: {friendly_name: "Testlista"}};
+    card.hass = hass;
+  });
+  await shortcut.waitFor();
+  await page.evaluate(() => {
+    window.calls = [];
+    hass.callWS = async (message) => {
+      calls.push(message);
+      return {response: {"todo.home": {items: [{summary:"2 st kaffe",status:"needs_action"}]}}};
+    };
+  });
+  await shortcut.click();
+  assert.equal(page.url(), origin + "/citygross-account");
+  assert.deepEqual(await page.evaluate(() => [history.state, localStorage.length, sessionStorage.length]), [null, 0, 0]);
+  await page.getByText("Förvald lista · Helgens inköp", {exact: true}).waitFor();
+  const preview = async () => {
+    await page.getByText("Jämför en egen rabatt", {exact: true}).click();
+    await page.getByLabel("Varunamn", {exact: true}).fill("Kaffe");
+    await page.getByLabel("Rabatt", {exact: true}).fill("5");
+    await page.locator('[type="date"]').fill("2026-12-30");
+    await page.getByRole("button", {name:"Visa rabatt"}).click();
+  };
+  await preview();
+  const list = page.getByLabel("Inköpslista i Home Assistant");
+  const compare = page.getByRole("button", {name:"Jämför med öppna varor"});
+  assert.equal(await list.inputValue(), "todo.home");
+  assert.deepEqual(await page.evaluate(() => calls), []);
+  await compare.click();
+  await page.getByText("Liknande text i listan · 2 st kaffe").waitFor();
+  assert.deepEqual(await page.evaluate(() => calls), [{
+    type:"call_service", domain:"todo", service:"get_items", service_data:{status:["needs_action"]},
+    target:{entity_id:"todo.home"}, return_response:true,
+  }]);
+  await page.getByRole("button", {name:"Stäng och rensa"}).click();
+  await preview();
+  assert.equal(await list.inputValue(), "");
+  assert.equal(await compare.isDisabled(), true);
+});
+
+test("the shortcut forgets its choice on a detour, user change, timeout or lost access", async t => {
+  const {page} = await dashboard(t);
+  const shortcut = page.getByRole("link", {name: "Personliga rabatter", exact: true});
+  await page.evaluate(async () => {
+    await import("/account-panel.js");
+    window.start = () => {
+      history.replaceState(null, "", "/");
+      hass.user = {id:"local-user",is_admin:true};
+      document.body.replaceChildren(card);
+      card.hass = hass;
+    };
+    start();
+  });
+  const showPanel = async () => page.evaluate(() => {
+    window.panel = document.createElement("citygross-account-panel");
+    document.body.replaceChildren(panel);
+    panel.hass = hass;
+  });
+  const hint = page.getByText(/^Förvald lista/);
+  for (const step of ["detour", "user", "timeout", "access", "demoted", "valid"]) {
+    await page.evaluate(() => start());
+    await shortcut.click();
+    if (step === "timeout") await page.clock.fastForward(16000);
+    if (step === "user") await page.evaluate(() => { hass.user.id = "another"; });
+    if (step === "demoted") await page.evaluate(() => { hass.user.is_admin = false; });
+    if (step === "detour") await page.evaluate(() => {
+      history.pushState(null, "", "/other");
+      window.dispatchEvent(new CustomEvent("location-changed"));
+      history.pushState(null, "", "/citygross-account");
+    });
+    await showPanel();
+    if (step === "demoted") await page.evaluate(() => {
+      hass.user.is_admin = true;
+      panel.hass = hass;
+    });
+    if (step === "access") {
+      assert.equal(await hint.count(), 1);
+      await page.evaluate(() => {
+        panel.hass = {...hass, states:{}};
+        panel.hass = hass;
+      });
+    }
+    assert.equal(await hint.count(), step === "valid" ? 1 : 0, step);
+  }
+  await page.evaluate(() => { hass.user.is_admin = false; panel.hass = hass; });
+  assert.equal(await hint.count(), 0);
+  assert.equal(await page.getByLabel("Kopplingskod").count(), 0);
+  await page.evaluate(() => {document.body.replaceChildren(card); card.hass = hass;});
+  await page.getByText("1 st kaffe 500 g", { exact: true }).waitFor();
+  assert.equal(await shortcut.count(), 0);
+});
+
+test("the card shows a conditional total for the requested amount and explains the remainder and deposit", async t => {
+  const {page, refresh} = await dashboard(t);
+  await page.setViewportSize({width: 320, height: 800});
+  await page.evaluate(() => {
+    const dough = {name:"Pizzadeg med surdeg",subtitle:"350G",price:"14,95 kr/st",member:true,
+      pricing:{unit:"st",quantity:1,total:14.95},fit:{pack:"exact",quantity:"enough",requested:2},
+      row_cost:{total:29.90,deposit:0,regular:0,best:true,public_total:34}};
+    answer.matches = [{item:"2 st pizzadeg 350 g",offers:[dough, {...dough,member:false,
+      pricing:{unit:"st",quantity:2,total:34},price:"2 för 34 kr",
+      row_cost:{total:34,deposit:0,regular:0,best:false}}]}];
+  });
+  await refresh();
+  const summary = page.locator("summary");
+  await summary.getByText("29,90 kr", {exact:true}).waitFor();
+  await summary.getByText("för 2 st", {exact:true}).waitFor();
+  await summary.getByText("PRIO", {exact:true}).waitFor();
+  await summary.getByText("Lägst för samma vara", {exact:true}).waitFor();
+  await summary.getByText("Utan PRIO 34 kr", {exact:true}).waitFor();
+  await summary.press("Enter");
+  const alternatives = page.locator("article");
+  await alternatives.first().getByText("14,95 kr/st", {exact:true}).waitFor();
+  await alternatives.first().getByText("4,10 kr lägre med PRIO för 2 st", {exact:true}).waitFor();
+  await alternatives.last().getByText("34 kr", {exact:true}).waitFor();
+  await alternatives.last().getByText("2 för 34 kr", {exact:true}).waitFor();
+  assert.equal(await alternatives.last().getByText(/lägre med PRIO/).count(), 0);
+  assert.equal(await alternatives.last().getByText("PRIO", {exact:true}).count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.evaluate(() => {
+    hass.language = "en";
+    answer.matches = [{item:"3 st läsk 50 cl",offers:[{
+      name:"Läsk",subtitle:"50 cl",price:"2 för 29 kr + pant",member:false,
+      pricing:{unit:"st",quantity:2,total:29,limit:1,ordinary:17,deposit:2},
+      fit:{pack:"exact",quantity:"enough",requested:3},
+      row_cost:{total:52,deposit:6,regular:1,best:false},
+    }]}];
+    card.hass = hass;
+  });
+  await summary.getByText("52 kr", {exact:true}).waitFor();
+  await summary.click();
+  await alternatives.getByText(/1 item at regular price/).waitFor();
+  await alternatives.getByText(/Includes 6 kr deposit/).waitFor();
+  await alternatives.getByText(/Max 1 purchase per receipt/).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
 
 test("the dashboard only compares the chosen store and list and qualifies bundle prices", async (t) => {
   const {page, text, refresh} = await dashboard(t);

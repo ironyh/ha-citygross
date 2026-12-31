@@ -11,8 +11,11 @@ const copy = {
     prices: "Priserna är tillfälligt otillgängliga. Du kan fortfarande använda listan.",
     all: "Alla", offers: "Med erbjudande", empty: "Inga öppna varor kvar.",
     none: "Inga förslag för de öppna varorna.", unmatched: "Ingen träff",
-    check: "Förslag från webben. Kontrollera variant, pris och villkor i butiken.",
-    open: "Öppna listan", leaflet: "Reklamblad", more: "alternativ",
+    check: "Beräknade webbpriser. Kontrollera sort, pris och villkor i butiken.",
+    best: "Lägst för samma vara", for: "för", regular: "till ordinarie pris",
+    public: "Utan PRIO", difference: "lägre med PRIO för",
+    includes: "Varav", depositTotal: "i pant",
+    open: "Öppna listan", leaflet: "Reklamblad", more: "alternativ", personal: "Personliga rabatter",
     save: "Spara", per: "per", on: "på", pieces: "st", requires: "Kräver", other: "Annan förpackning",
     ordinary: "Ord.", compare: "Jmf.", until: "Gäller t.o.m.", purchase: "köp",
     member: "PRIO", deposit: "Pant", remainder: "utanför erbjudandet",
@@ -28,8 +31,11 @@ const copy = {
     prices: "Prices are temporarily unavailable. You can still use the list.",
     all: "All", offers: "With offers", empty: "No open items left.",
     none: "No suggestions for your open items.", unmatched: "No match",
-    check: "Web suggestions. Check the variety, price and terms in store.",
-    open: "Open list", leaflet: "Leaflet", more: "more",
+    check: "Estimated web prices. Check the variety, price and terms in store.",
+    best: "Lowest for this product", for: "for", regular: "at regular price",
+    public: "Without PRIO", difference: "less with PRIO for",
+    includes: "Includes", depositTotal: "deposit",
+    open: "Open list", leaflet: "Leaflet", more: "more", personal: "Personal discounts",
     save: "Save", per: "per", on: "on", pieces: "pcs", requires: "Requires", other: "Different pack size",
     ordinary: "Reg.", compare: "Unit price", until: "Valid through", purchase: "purchases",
     member: "PRIO", deposit: "Deposit", remainder: "outside this offer",
@@ -113,14 +119,32 @@ function kr(value, t) {
 }
 const unit = (value, t) => value === "st" ? t.pieces : value;
 
+function amount(value, kind, t) {
+  const number = value.toLocaleString(t === copy.sv ? "sv-SE" : "en-GB", {maximumFractionDigits: 7});
+  const label = kind === "st" && t === copy.en && value === 1 ? "item" : unit(kind, t);
+  return number + " " + label;
+}
+
+function priceLabel(offer, t) {
+  const price = node("div", "", "price");
+  if (offer.row_cost) {
+    price.append(node("span", kr(offer.row_cost.total, t)),
+      node("small", t.for + " " + amount(offer.fit.requested, offer.pricing.unit, t)));
+  } else price.textContent = offer.price;
+  return price;
+}
+
 function badges(offer, t) {
   const el = node("div", "", "line badges");
   const add = (text, cls = "") => el.append(node("span", text, "tag " + cls));
   const { pricing: p, fit } = offer;
   if (offer.member) add(t.member, "badge");
+  if (offer.row_cost?.best) add(t.best);
   if (fit?.pack === "different") add(t.other, "warn");
   if (fit?.quantity === "short" || (p?.quantity > 1 && fit?.quantity !== "enough")) {
     add(t.requires + " " + p.quantity + " " + t.pieces, "warn");
+  } else if (offer.row_cost?.public_total) {
+    add(t.public + " " + kr(offer.row_cost.public_total, t), "badge");
   } else if (p?.saving > 0 && p.ordinary > 0 && fit?.quantity === "enough" &&
       (fit.pack === "exact" || p.unit === "kg")) {
     // One complete bundle (or a kilogram), never a total for the whole row.
@@ -144,16 +168,23 @@ function detail(offer, t, index) {
   const article = node("article");
   if (index > 0) {
     const line = node("div", "", "row");
-    line.append(node("strong", product(offer), "grow"), node("span", offer.price, "price"));
+    line.append(node("strong", product(offer), "grow"), priceLabel(offer, t));
     article.append(line);
     const tags = badges(offer, t);
     if (tags.childElementCount) article.append(tags);
   }
   const p = offer.pricing;
+  const cost = offer.row_cost;
+  if (cost) article.append(node("strong", offer.price));
+  if (cost?.public_total) {
+    const difference = Math.round((cost.public_total - cost.total) * 100) / 100;
+    article.append(node("small", [kr(difference, t), t.difference, amount(offer.fit.requested, p.unit, t)].join(" ")));
+  }
   const prices = [];
   if (p?.ordinary) prices.push(t.ordinary + " " + kr(p.ordinary, t) + "/" + unit(p.unit, t));
   if (p?.comparison) prices.push(t.compare + " " + kr(p.comparison, t) + "/" + unit(p.comparison_unit, t));
-  if (p?.deposit) prices.push(t.deposit + " " + kr(p.deposit, t) + "/" + t.pieces);
+  if (cost?.deposit) prices.push([t.includes, kr(cost.deposit, t), t.depositTotal].join(" "));
+  else if (p?.deposit) prices.push(t.deposit + " " + kr(p.deposit, t) + "/" + t.pieces);
   if (prices.length) article.append(node("small", prices.join(" · ")));
   const conditions = [];
   if (p?.limit) {
@@ -161,13 +192,14 @@ function detail(offer, t, index) {
     conditions.push([t.limit, p.limit, kind, t.receipt].join(" "));
   }
   else if (offer.terms) conditions.push(offer.terms);
-  if (p && offer.fit?.quantity === "enough" && (p.unit === "kg" || offer.fit.pack === "exact")) {
+  if (cost?.regular) {
+    conditions.push(amount(cost.regular, p.unit, t) + " " + t.regular);
+  } else if (!cost && p && offer.fit?.quantity === "enough" && (p.unit === "kg" || offer.fit.pack === "exact")) {
     const requested = offer.fit.requested;
     const complete = p.unit === "kg" ? requested : Math.floor(requested / p.quantity);
     const covered = Math.min(complete, p.limit ?? Infinity) * p.quantity;
     if (covered < requested) {
-      const rest = (requested - covered).toLocaleString(t === copy.sv ? "sv-SE" : "en-GB", {maximumFractionDigits:7});
-      conditions.push([rest, unit(p.unit, t), t.remainder].join(" "));
+      conditions.push(amount(requested - covered, p.unit, t) + " " + t.remainder);
     }
   }
   if (offer.valid_to) conditions.push(t.until + " " + offer.valid_to);
@@ -187,7 +219,7 @@ function row(match, t) {
   label.append(node("small", product(first)));
   const tags = badges(first, t);
   if (tags.childElementCount) label.append(tags);
-  const price = node("div", first.price, "price");
+  const price = priceLabel(first, t);
   const extra = match.offers.length - 1;
   const more = node("small", extra ? "+" + extra + " " + t.more + " " : "");
   more.append(icon("chevron-down", "arrow"));
@@ -200,6 +232,7 @@ function row(match, t) {
 }
 
 class ShoppingCard extends HTMLElement {
+  static #pending;
   #hass;
   #config = {};
   #key;
@@ -214,6 +247,44 @@ class ShoppingCard extends HTMLElement {
   static getConfigElement() { return document.createElement(type + "-editor"); }
   static getStubConfig() { return {}; }
   getCardSize() { return 5; }
+
+  // Pass only a default for the comparison picker, never items or write targets.
+  // Keep the entity out of the URL, history state and persistent storage.
+  static takeComparisonList(userId) {
+    const hint = this.#pending;
+    hint?.clear();
+    if (hint && hint.userId === userId && Date.now() < hint.until && !document.hidden) {
+      return hint.list;
+    }
+  }
+
+  #openPersonal(event) {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const h = this.#hass;
+    const list = this.#config.list_entity;
+    if (!this.isConnected || !h?.user?.is_admin || !h.user.id || !window.isSecureContext ||
+        document.hidden || !available(list, h.states?.[list]) || h.connected === false ||
+        h.connection?.connected === false) return;
+    ShoppingCard.#pending?.clear();
+    const events = new AbortController();
+    const clear = () => {
+      clearTimeout(timer);
+      events.abort();
+      ShoppingCard.#pending = undefined;
+    };
+    const timer = setTimeout(clear, 15000);
+    const opts = {signal: events.signal};
+    document.addEventListener("visibilitychange", clear, opts);
+    window.addEventListener("pagehide", clear, opts);
+    window.addEventListener("popstate", clear, opts);
+    window.addEventListener("location-changed", () => {
+      if (location.pathname !== "/citygross-account") clear();
+    }, opts);
+    ShoppingCard.#pending = {list, userId: h.user.id, until: Date.now() + 15000, clear};
+    history.pushState(null, "", "/citygross-account");
+    window.dispatchEvent(new CustomEvent("location-changed", {detail: {replace: false}}));
+  }
 
   constructor() {
     super();
@@ -283,7 +354,7 @@ class ShoppingCard extends HTMLElement {
     else if (force || this.#offline?.state !== state || this.#offline?.prices !== prices) {
       this.#offline = undefined;
     }
-    const key = JSON.stringify([store, list, h?.user?.id, lang(h), state?.state, state?.last_updated,
+    const key = JSON.stringify([store, list, h?.user?.id, h?.user?.is_admin, lang(h), state?.state, state?.last_updated,
       state?.attributes?.friendly_name, connected, !!this.#offline, prices?.state, prices?.last_updated]);
     if (this.#key === key && !force) return;
     this.#key = key;
@@ -375,6 +446,12 @@ class ShoppingCard extends HTMLElement {
       const open = node("a", t.open);
       open.href = "/todo?entity_id=" + encodeURIComponent(list);
       footer.append(open);
+      if (h.user.is_admin && window.isSecureContext) {
+        const personal = node("a", t.personal);
+        personal.href = "/citygross-account";
+        personal.onclick = (event) => this.#openPersonal(event);
+        footer.append(personal);
+      }
       if (/^https:\/\/online\.flippingbook\.com\/view\/[0-9]+\/?$/.test(this.#result?.leaflet)) {
         const leaflet = node("a", t.leaflet);
         leaflet.href = this.#result.leaflet;
