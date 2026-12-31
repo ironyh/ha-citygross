@@ -627,8 +627,10 @@ test("manual City Gross panel reads never persist credentials or stale results",
   await absent("Börja om med applistan");
   await absent(card.title);
   assert.equal(await panel.locator("select, article, [role=alert]").count(), 0);
-  await read(offers);
+  await read({state:"offers",offers:[card, {...card, title:"Potatis"}]});
   await visible(card.title);
+  const missing = "Ingen liknande öppen vara i HA-listan.";
+  await absent(missing);
   const selector = page.getByLabel("Inköpslista i Home Assistant");
   const compare = button("Jämför med öppna varor");
   assert.equal(await selector.locator("option").count(), 5);
@@ -647,6 +649,8 @@ test("manual City Gross panel reads never persist credentials or stale results",
   assert.equal(await page.evaluate(() => window.queries), undefined);
   await compare.click();
   await visible("Liknande text i listan · 2 l Havredryck");
+  await visible(missing);
+  assert.equal(await panel.locator("article").last().getByText(missing, {exact:true}).count(), 1);
   await absent("Havredryck Eko");
   await absent("Havredryck 10 %");
   await absent("3 st Havredryck");
@@ -657,8 +661,10 @@ test("manual City Gross panel reads never persist credentials or stale results",
   }]);
   await selector.selectOption("todo.spare");
   await absent("2 l Havredryck");
+  await absent(missing);
   await compare.click();
   await visible("Inga liknande varunamn hittades på de synliga korten.");
+  await absent(missing);
   await read({ state: "offers", offers: [{ ...card, title: "Kanel" }] });
   await selector.selectOption("todo.shopping");
   await compare.click();

@@ -11,7 +11,7 @@ const translations = {
     lead: "Se de varor eller personliga rabatter som syns i appen just nu. Du väljer själv när vyn ska läsas.",
     admin: "Bara administratörer i Home Assistant kan använda läsaren.",
     insecure: "Öppna Home Assistant med HTTPS eller via localhost på läsarens dator.",
-    download: "Hämta läsaren", install: "Packa upp filen på samma dator som webbläsaren och Android-emulatorn.",
+    download: "Hämta läsaren", install: "Packa upp den senaste läsaren på samma dator som webbläsaren och Android-emulatorn.",
     run: "Ha bara din City Gross-emulator igång. Kör kommandot i den uppackade mappen.",
     confirm: "Kontrollera emulatorns namn och HA-adressen i terminalen. Skriv ja och tryck på Retur om båda stämmer.",
     command: "Kopiera kommando", copied: "Kommandot kopierat.",
@@ -66,6 +66,7 @@ const translations = {
     compare: "Jämför med öppna varor", choose: "Välj en HA-lista", listLabel: "Inköpslista i Home Assistant",
     compareHint: "Jämförelsen letar efter ord på rabattkorten. Kontrollera alltid sort, mängd och villkor i appen.",
     matches: "Liknande text i listan", noMatch: "Inga liknande varunamn hittades på de synliga korten.",
+    missing: "Ingen liknande öppen vara i HA-listan.",
     compareError: "Listan kunde inte läsas. Kontrollera att den är tillgänglig och försök igen.",
     comparing: "Jämför öppna varor…",
     changed: "Datumet har ändrats. Läs igen för att se aktuella rabatter.",
@@ -79,7 +80,7 @@ const translations = {
     lead: "See the items or personal discounts currently visible in the app. You choose when to read the view.",
     admin: "Only Home Assistant administrators can use the reader.",
     insecure: "Open Home Assistant over HTTPS or via localhost on the computer running the reader.",
-    download: "Download reader", install: "Extract the ZIP on the same computer as the browser and Android emulator.",
+    download: "Download reader", install: "Extract the latest reader on the same computer as the browser and Android emulator.",
     run: "Keep only your City Gross emulator running. Run this command in the extracted folder.",
     confirm: "Check the emulator name and HA address in the terminal. If both are correct, type ja and press Enter.",
     command: "Copy command", copied: "Command copied.",
@@ -134,6 +135,7 @@ const translations = {
     compare: "Compare open items", choose: "Choose an HA list", listLabel: "Home Assistant shopping list",
     compareHint: "Compare words on the cards. Check the variety, amount and conditions in the app.",
     matches: "Similar text in your list", noMatch: "No similar item names found on the visible cards.",
+    missing: "No similar open item in the HA list.",
     compareError: "Couldn't read the list. Check that it is available and try again.",
     comparing: "Comparing open items…",
     changed: "The date has changed. Read again for current discounts.",
@@ -331,9 +333,10 @@ function midnightLimit(start) {
   return start + ((60 - minute) * 60 - second) * 1000 - now.getMilliseconds();
 }
 
-function showMatches(output, summaries, label, manual = false) {
+function showMatches(output, summaries, label, missing, manual = false) {
   const open = summaries.map((summary) => ({ summary, terms: words(summary), variants: percentages(summary) }))
     .filter(({ terms }) => terms.length);
+  const unmatched = [];
   let found = false;
   for (const article of output.querySelectorAll("article")) {
     const fields = [article.querySelector("h3")];
@@ -344,10 +347,16 @@ function showMatches(output, summaries, label, manual = false) {
     const variants = new Set(percentages(text.replace(/\d+(?:[.,]\d+)?\s*%\s*(?:rabatt|på(?=\s|$))/giu, "")));
     const names = open.filter((item) => item.terms.every((word) => terms.has(word)) &&
       item.variants.every((n) => variants.has(n))).map((item) => item.summary);
-    if (!names.length) continue;
+    if (!names.length) {
+      unmatched.push(article);
+      continue;
+    }
     found = true;
     const extra = names.length > 5 ? " · +" + (names.length - 5) : "";
     article.append(node("p", label + " · " + names.slice(0, 5).join(", ") + extra, "similar"));
+  }
+  if (found) {
+    for (const article of unmatched) article.append(node("small", missing, "unmatched"));
   }
   return found;
 }
@@ -393,7 +402,7 @@ class CityGrossAccountPanel extends HTMLElement {
       if (this.#preferred && !this.#canCompare(this.#preferred.id)) this.#takePreferredList();
       const selected = this.#section?.querySelector(".compare select")?.value;
       if (selected && !this.#canCompare(selected)) {
-        this.#section.querySelectorAll(".similar, .compare").forEach((el) => el.remove());
+        this.#section.querySelectorAll(".similar, .unmatched, .compare").forEach((el) => el.remove());
       }
       return;
     }
@@ -606,13 +615,8 @@ class CityGrossAccountPanel extends HTMLElement {
     }
     if (app) {
       const t = this.#t;
-      const found = showMatches(output, app.summaries, t.appMatches);
+      const found = showMatches(output, app.summaries, t.appMatches, t.appMissing);
       app.summaries.length = 0;
-      if (found) {
-        for (const card of output.querySelectorAll("article")) {
-          if (!card.querySelector(".similar")) card.append(node("small", t.appMissing));
-        }
-      }
       const result = node("div", "", "compare");
       result.append(node("p", found ? t.appHint : t.noMatch),
         button(t.appClear, () => this.#clearApp(t.appCleared), "secondary"));
@@ -958,7 +962,7 @@ class CityGrossAccountPanel extends HTMLElement {
     const hint = manual ? t.manualHint : t.compareHint;
     const note = node("small", hint);
     note.setAttribute("aria-live", "polite");
-    const clear = () => output.querySelectorAll(".similar").forEach((el) => el.remove());
+    const clear = () => output.querySelectorAll(".similar, .unmatched").forEach((el) => el.remove());
     const compare = button(t.compare, async () => {
       const id = select.value;
       clear();
@@ -979,7 +983,7 @@ class CityGrossAccountPanel extends HTMLElement {
         if (!Array.isArray(rows) || !this.#canCompare(id)) throw Error();
         const open = rows.filter((item) => item?.status === "needs_action" && safeText(item.summary))
           .map(({ summary }) => summary);
-        const found = showMatches(output, [...new Set(open)], t.matches, manual);
+        const found = showMatches(output, [...new Set(open)], t.matches, t.missing, manual);
         note.textContent = found ? hint : t.noMatch;
       } catch {
         clear();
