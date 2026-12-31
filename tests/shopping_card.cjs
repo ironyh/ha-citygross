@@ -188,6 +188,48 @@ test("the shortcut forgets its choice on a detour, user change, timeout or lost 
   assert.equal(await shortcut.count(), 0);
 });
 
+test("the card shows a conditional total for the requested amount and explains the remainder and deposit", async t => {
+  const {page, refresh} = await dashboard(t);
+  await page.setViewportSize({width: 320, height: 800});
+  await page.evaluate(() => {
+    const dough = {name:"Pizzadeg med surdeg",subtitle:"350G",price:"14,95 kr/st",member:true,
+      pricing:{unit:"st",quantity:1,total:14.95},fit:{pack:"exact",quantity:"enough",requested:2},
+      row_cost:{total:29.90,deposit:0,regular:0,best:true}};
+    answer.matches = [{item:"2 st pizzadeg 350 g",offers:[dough, {...dough,member:false,
+      pricing:{unit:"st",quantity:2,total:34},price:"2 för 34 kr",
+      row_cost:{total:34,deposit:0,regular:0,best:false}}]}];
+  });
+  await refresh();
+  const summary = page.locator("summary");
+  await summary.getByText("29,90 kr", {exact:true}).waitFor();
+  await summary.getByText("för 2 st", {exact:true}).waitFor();
+  await summary.getByText("PRIO", {exact:true}).waitFor();
+  await summary.getByText("Lägst för samma vara", {exact:true}).waitFor();
+  await summary.press("Enter");
+  const alternatives = page.locator("article");
+  await alternatives.first().getByText("14,95 kr/st", {exact:true}).waitFor();
+  await alternatives.last().getByText("34 kr", {exact:true}).waitFor();
+  await alternatives.last().getByText("2 för 34 kr", {exact:true}).waitFor();
+  assert.equal(await alternatives.last().getByText("PRIO", {exact:true}).count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.evaluate(() => {
+    hass.language = "en";
+    answer.matches = [{item:"3 st läsk 50 cl",offers:[{
+      name:"Läsk",subtitle:"50 cl",price:"2 för 29 kr + pant",member:false,
+      pricing:{unit:"st",quantity:2,total:29,limit:1,ordinary:17,deposit:2},
+      fit:{pack:"exact",quantity:"enough",requested:3},
+      row_cost:{total:52,deposit:6,regular:1,best:false},
+    }]}];
+    card.hass = hass;
+  });
+  await summary.getByText("52 kr", {exact:true}).waitFor();
+  await summary.click();
+  await alternatives.getByText(/1 item at regular price/).waitFor();
+  await alternatives.getByText(/Includes 6 kr deposit/).waitFor();
+  await alternatives.getByText(/Max 1 purchase per receipt/).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
 test("the dashboard only compares the chosen store and list and qualifies bundle prices", async (t) => {
   const {page, text, refresh} = await dashboard(t);
   assert.equal(await page.evaluate(() => window.customCards.filter(c => c.type === "citygross-shopping-card").length), 1);
