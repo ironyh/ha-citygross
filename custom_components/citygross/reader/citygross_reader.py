@@ -294,7 +294,7 @@ def only_emulator(devices: bytes) -> str:
 
 class _Target(NamedTuple):
     serial: str
-    transport: bytes | None
+    transport: str | None
 
 
 def _target(devices: bytes) -> _Target:
@@ -304,9 +304,14 @@ def _target(devices: bytes) -> _Target:
         line for line in devices.splitlines() if line.lstrip().startswith(b"emulator-")
     )
     ids = [part for part in row.split()[2:] if part.startswith(b"transport_id:")]
-    if len(ids) > 1 or (ids and not re.fullmatch(rb"transport_id:[1-9]\d*", ids[0])):
+    if not ids:
+        return _Target(serial, None)
+    if len(ids) != 1 or devices.split().count(ids[0]) != 1:
         raise Unavailable
-    return _Target(serial, ids[0] if ids else None)
+    transport = ids[0].removeprefix(b"transport_id:")
+    if not re.fullmatch(rb"[1-9]\d{0,19}", transport) or int(transport) >= 2**64:
+        raise Unavailable
+    return _Target(serial, transport.decode("ascii"))
 
 
 def _play_emulator(
@@ -343,9 +348,13 @@ def capture(
 ) -> dict:
     """Check the emulator, Play installation and foreground on every read."""
     target, _ = _play_emulator(run, avd, pinned)
+    # A serial is an emulator port that can be reused between focus and dump.
+    # Never retry a failed transport by serial. Only legacy manual mode can
+    # reach this point without a transport ID.
+    selector = ("-t", target.transport) if target.transport else ("-s", target.serial)
 
     def call(*args: str) -> bytes:
-        return run("-s", target.serial, *args).strip()
+        return run(*selector, *args).strip()
 
     if call("shell", FOCUS) != b"foreground":
         raise Unavailable

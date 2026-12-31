@@ -635,8 +635,10 @@ class ReaderStartupTests(unittest.TestCase):
     def fake_adb(self, args, **kwargs):
         self.assertEqual(args[:5], [str(self.adb), "-H", "127.0.0.1", "-P", "5037"])
         self.assertFalse(kwargs.get("shell"))
-        if args[5:] != ["devices", "-l"]:
+        if args[5:] != ["devices", "-l"] and args[5] != "-t":
             self.assertEqual(args[5:7], ["-s", "emulator-5530"])
+        if args[5] == "-t":
+            self.assertEqual(args[6], "5")
         return Mock(stdout=self.replies.pop(0))
 
     def test_confirm_single_play_emulator_before_pairing_and_read_only_on_request(self):
@@ -671,6 +673,31 @@ class ReaderStartupTests(unittest.TestCase):
         read = self.bridge.call_args.args[1]
         self.assertEqual(read()["state"], "offers")
         self.assertFalse(self.replies)
+        # A new emulator can reuse the same serial while adb is reading.
+        # Use the verified connection for both focus checks, the dump and date.
+        self.assertEqual(
+            [call.args[0][5:7] for call in self.run.call_args_list[-5:-1]],
+            [["-t", "5"]] * 4,
+        )
+
+    def test_a_reused_emulator_port_cannot_receive_a_screen_request(self):
+        self.assertEqual(reader.main(), 0)
+        self.replies = [*self.probe, b"foreground"]
+
+        def disconnected(args, **kwargs):
+            if "uiautomator" in args:
+                # The confirmed transport closed just after the focus check.
+                self.assertEqual(args[5:7], ["-t", "5"])
+                raise reader.subprocess.CalledProcessError(1, args)
+            return self.fake_adb(args, **kwargs)
+
+        self.run.side_effect = disconnected
+        with self.assertRaises(reader.subprocess.CalledProcessError):
+            self.bridge.call_args.args[1]()
+        self.assertFalse(self.replies)
+        self.assertEqual(
+            sum("uiautomator" in c.args[0] for c in self.run.call_args_list), 1
+        )
 
     def test_confirmed_emulator_cannot_be_substituted_during_prompt_or_after_pairing(
         self,
@@ -754,6 +781,7 @@ class ReaderStartupTests(unittest.TestCase):
             [self.probe[0] + b"\nemulator-5540 offline"],
             [self.probe[0] + b"\n  emulator-5540 device"],
             [self.probe[0] + b" transport_id:6"],
+            [b"physical device transport_id:5\nemulator-5530 device transport_id:5"],
             [self.probe[0] + b"a"],
             [self.probe[0], b"CG_Trial \nOK"],
             [self.probe[0], b"CG_\x1b[0m\nOK"],
@@ -772,7 +800,12 @@ class ReaderStartupTests(unittest.TestCase):
                 self.bridge.assert_not_called()
 
     def test_automatic_selection_requires_its_own_valid_transport_id(self):
-        for suffix in (b"", b" transport_id:0", b" transport_id:01"):
+        for suffix in (
+            b"",
+            b" transport_id:0",
+            b" transport_id:01",
+            b" transport_id:18446744073709551616",
+        ):
             self.replies = [
                 b"other device transport_id:5\nemulator-5530 device" + suffix
             ]
