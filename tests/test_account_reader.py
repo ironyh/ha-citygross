@@ -771,16 +771,27 @@ class ReaderStartupTests(unittest.TestCase):
                 self.assertNotIn("CG_", self.errors.getvalue())
                 self.bridge.assert_not_called()
 
-    def test_emulator_without_transport_id_ignores_phone_connections(self):
-        self.replies = [
-            b"emulator-5530 device",
-            *self.probe[1:],
-            b"other device transport_id:5\nemulator-5530 device",
-            *self.probe[1:],
-        ]
+    def test_automatic_selection_requires_its_own_valid_transport_id(self):
+        for suffix in (b"", b" transport_id:0", b" transport_id:01"):
+            self.replies = [
+                b"other device transport_id:5\nemulator-5530 device" + suffix
+            ]
+            with self.subTest(suffix=suffix), self.assertRaises(SystemExit):
+                reader.main()
+            self.assertEqual(self.terminal.getvalue(), "")
+            self.assertEqual(self.stdin.tell(), 0)
+            self.bridge.assert_not_called()
+        self.assertIn("--avd", self.errors.getvalue())
+
+    def test_manual_name_still_works_on_older_adb_without_transport_id(self):
+        self.argv.extend(["--avd", "CG_Trial"])
         self.assertEqual(reader.main(), 0)
+        self.replies = [
+            *DesktopScopeTests._coupon_replies(),
+            b"2026-12-27",
+        ]
+        self.assertEqual(self.bridge.call_args.args[1]()["state"], "offers")
         self.assertFalse(self.replies)
-        self.assertNotIn("other", self.terminal.getvalue())
 
     def test_discovery_errors_do_not_expose_command_or_device_details(self):
         for error in (

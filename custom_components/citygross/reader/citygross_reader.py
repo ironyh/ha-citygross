@@ -304,7 +304,7 @@ def _target(devices: bytes) -> _Target:
         line for line in devices.splitlines() if line.lstrip().startswith(b"emulator-")
     )
     ids = [part for part in row.split()[2:] if part.startswith(b"transport_id:")]
-    if len(ids) > 1 or (ids and not re.fullmatch(rb"transport_id:\d+", ids[0])):
+    if len(ids) > 1 or (ids and not re.fullmatch(rb"transport_id:[1-9]\d*", ids[0])):
         raise Unavailable
     return _Target(serial, ids[0] if ids else None)
 
@@ -314,6 +314,9 @@ def _play_emulator(
 ) -> tuple[_Target, str]:
     """Verify a single Play emulator without inspecting its screen."""
     target = _target(run("devices", "-l"))
+    if avd is None and target.transport is None:
+        # A name and port may both be reused after a reconnect at the prompt.
+        raise Unavailable
     if pinned is not None and pinned != target:
         raise Unavailable
     serial = target.serial
@@ -454,7 +457,8 @@ def main() -> int:
         except (OSError, UnicodeError, subprocess.SubprocessError, Unavailable):
             parser.error(
                 "Kontrollera att exakt en emulator körs och att City Gross "
-                "är installerad från Google Play."
+                "är installerad från Google Play. För äldre Android SDK "
+                "Platform Tools kan du ange emulatorns namn med --avd NAMN."
             )
 
     try:
