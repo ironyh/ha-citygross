@@ -12,8 +12,12 @@ const translations = {
     admin: "Bara administratörer i Home Assistant kan använda läsaren.",
     insecure: "Öppna Home Assistant med HTTPS eller via localhost på läsarens dator.",
     download: "Hämta läsaren", install: "Packa upp filen på samma dator som webbläsaren och Android-emulatorn.",
-    run: "Kör kommandot i den uppackade mappen. Byt ut NAMN mot emulatorns namn.",
-    avd: "NAMN", open: "Öppna en lista under Inköpslistor så att varorna syns. För personliga rabatter, välj Startsida längst ned till vänster i appen. Kontrollera butik och dra nedåt för att uppdatera.",
+    run: "Ha bara din City Gross-emulator igång. Kör kommandot i den uppackade mappen.",
+    confirm: "Kontrollera emulatorns namn och HA-adressen i terminalen. Skriv ja och tryck på Retur om båda stämmer.",
+    command: "Kopiera kommando", copied: "Kommandot kopierat.",
+    copyFailed: "Markera och kopiera kommandot själv. Webbläsaren tillät inte kopiering.",
+    badOrigin: "Kommandot kräver en vanlig HTTPS-adress eller localhost.",
+    open: "Öppna en lista under Inköpslistor så att varorna syns. För personliga rabatter, välj Startsida längst ned till vänster i appen. Kontrollera butik och dra nedåt för att uppdatera.",
     label: "Kopplingskod", hint: "Använd bara den tillfälliga koden från läsaren på datorn. Logga in hos City Gross i appen.",
     connect: "Läs öppen vy", read: "Läs igen", close: "Koppla från",
     closeError: "Vyn är rensad. Stäng läsaren med Ctrl+C i terminalen eftersom frånkopplingen inte kunde bekräftas.",
@@ -76,8 +80,12 @@ const translations = {
     admin: "Only Home Assistant administrators can use the reader.",
     insecure: "Open Home Assistant over HTTPS or via localhost on the computer running the reader.",
     download: "Download reader", install: "Extract the ZIP on the same computer as the browser and Android emulator.",
-    run: "Run this command in the extracted folder. Replace NAME with the emulator name.",
-    avd: "NAME", open: "Open a list under Inköpslistor so the items are visible. For personal discounts, tap Startsida at the bottom left of the app. Check your store and pull down to refresh.",
+    run: "Keep only your City Gross emulator running. Run this command in the extracted folder.",
+    confirm: "Check the emulator name and HA address in the terminal. If both are correct, type ja and press Enter.",
+    command: "Copy command", copied: "Command copied.",
+    copyFailed: "Select and copy the command manually. The browser did not allow copying.",
+    badOrigin: "The command requires a standard HTTPS address or localhost.",
+    open: "Open a list under Inköpslistor so the items are visible. For personal discounts, tap Startsida at the bottom left of the app. Check your store and pull down to refresh.",
     label: "Pairing code", hint: "Use only the temporary code from the reader on your computer. Sign in to City Gross in the app.",
     connect: "Read open view", read: "Read again", close: "Disconnect",
     closeError: "View cleared. The reader did not confirm disconnection. Stop it with Ctrl+C in the terminal.",
@@ -159,6 +167,8 @@ const style = `
   button.secondary { background:transparent; color:var(--primary-text-color,#202526);
     border:1px solid var(--divider-color,#c3d1d6); }
   ol button { display:block; margin-top:8px; }
+  ol small { margin-top:6px; }
+  ol small:empty { display:none; }
   button:disabled { opacity:.65; cursor:progress; }
   button:hover:not(:disabled) { box-shadow:inset 0 0 0 100px #7772; }
   :focus-visible { outline:3px solid currentColor; outline-offset:3px; }
@@ -508,9 +518,7 @@ class CityGrossAccountPanel extends HTMLElement {
     const steps = node("ol");
     const install = node("li", t.install);
     install.append(button(t.download, (e) => this.#download(e.currentTarget), "secondary"));
-    const run = node("li", t.run);
-    run.append(node("code", "python citygross_reader.py --ha-origin " + location.origin + " --avd " + t.avd));
-    steps.append(install, run, node("li", t.open));
+    steps.append(install, this.#commandStep(), node("li", t.open));
 
     const form = node("form");
     form.autocomplete = "off";
@@ -545,6 +553,31 @@ class CityGrossAccountPanel extends HTMLElement {
     });
     this.#section.append(personalOffer(this.#lang, (offer) => this.#showManual(offer)),
       node("h2", t.intro), node("p", t.lead), steps, form);
+  }
+
+  #commandStep() {
+    const t = this.#t;
+    // Browser origins can contain shell metacharacters. Never include a path,
+    // HA credentials, an emulator name or a pairing code in a pasted command.
+    const { origin, hostname, protocol } = location;
+    const local = /^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(hostname);
+    if (!(protocol === "https:" || (local && protocol === "http:")) ||
+        !/^(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])$/.test(hostname)) return node("li", t.badOrigin);
+    const step = node("li", t.run);
+    const command = 'python citygross_reader.py --ha-origin "' + origin + '"';
+    const status = node("small");
+    status.setAttribute("aria-live", "polite");
+    const copy = button(t.command, async () => {
+      if (!copy.isConnected || !this.#sameAdmin()) return;
+      try {
+        await navigator.clipboard.writeText(command);
+        status.textContent = t.copied;
+      } catch {
+        status.textContent = t.copyFailed;
+      }
+    }, "secondary");
+    step.append(node("code", command), copy, status, node("small", t.confirm));
+    return step;
   }
 
   #showManual(offer) {
