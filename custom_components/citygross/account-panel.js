@@ -33,6 +33,9 @@ const translations = {
     checked: "Avbockad", openItem: "Öppen", unknown: "Status okänd", valid: "Giltig till",
     noVisible: "Inga personliga rabattkort syntes i den öppna vyn. Kontot kan ändå ha rabatter.",
     retryCards: "Kontrollera butik och dra nedåt på appens startsida för att uppdatera. Välj sedan Läs igen.",
+    listOverview: "Inköpslistor",
+    noLists: "Inga listor syns i den öppna vyn. Öppna en lista med varor i appen och välj Läs igen.",
+    useHaList: "Använder du bara en HA-lista? Visa personliga rabatter på Startsida och välj Läs igen. Du behöver inte skapa en lista i appen.",
     repeated: "Samma varunamn syns med olika status. De raderna utelämnas. Öppna listan på nytt i City Gross och välj Läs igen om det ser fel ut.",
     appCompare: "Jämför med appens rabatter", appStep: "Steg 2 av 2 · Personliga rabatter",
     appCount: "Öppna rader i jämförelsen",
@@ -102,6 +105,9 @@ const translations = {
     checked: "Completed", openItem: "Open", unknown: "Status unknown", valid: "Valid through",
     noVisible: "No personal discount cards were visible in this view. Your account may still have offers.",
     retryCards: "Check the store and pull down on the app home screen to refresh. Then select Read again.",
+    listOverview: "Shopping lists",
+    noLists: "No lists are visible in this view. Open a list with items in the app and select Read again.",
+    useHaList: "Only using an HA list? Show personal discounts on Startsida and select Read again. You can compare them without creating a list in the app.",
     repeated: "The same item name appears with different statuses. These rows are excluded. If this looks wrong, reopen the list in City Gross and select Read again.",
     appCompare: "Compare with app discounts", appStep: "Step 2 of 2 · Personal discounts",
     appCount: "Open rows to compare",
@@ -246,7 +252,7 @@ const stockholm = new Intl.DateTimeFormat("sv-SE", {
 });
 
 function validView(data, today) {
-  if (shape(data, ["state"]) && data.state === "no_visible_offers") return true;
+  if (shape(data, ["state"]) && ["no_visible_offers", "list_overview"].includes(data.state)) return true;
   if (shape(data, ["state", "title", "items"]) && data.state === "list") {
     return safeText(data.title) && Array.isArray(data.items) && data.items.length > 0 &&
       data.items.length <= 200 && data.items.every((item) =>
@@ -1046,11 +1052,16 @@ class CityGrossAccountPanel extends HTMLElement {
       const now = new Date();
       const [today, clock] = stockholm.format(now).split(" ");
       if (!validView(data, today)) return this.#message(t.unavailable);
-      if (app && data.state === "list") return this.#message(t.wrongView);
+      if (app && ["list", "list_overview"].includes(data.state)) return this.#message(t.wrongView);
       const output = this.#message("", false);
-      const heading = app && data.state === "offers" ? t.appResult : t.offers;
-      output.append(node("h2", data.state === "list" ? data.title : heading),
+      const heading = data.state === "list_overview" ? t.listOverview :
+        data.state === "list" ? data.title : app && data.state === "offers" ? t.appResult : t.offers;
+      output.append(node("h2", heading),
         node("time", t.last + " " + clock + " · " + t.from));
+      if (data.state === "list_overview") {
+        output.append(node("p", t.noLists), node("p", t.useHaList));
+        return;
+      }
       if (data.state === "no_visible_offers") {
         const note = node("p", t.otherChannels + " ");
         const terms = node("a", t.terms);

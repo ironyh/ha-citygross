@@ -168,6 +168,8 @@ Läs listan och välj **Kopiera öppna varor**. Välj målbutik i HA, markera va
 
 ### Om något saknas
 
+**Om du ser introduktionen under Inköpslistor** kan den uppdaterade läsaren känna igen att appen visar hur du skapar en lista. Den skickar bara ett besked om vyn. Öppna en lista med varor och välj **Läs igen**. Har du redan din lista i HA behöver du inte skapa en till i appen. Visa personliga rabattkort på **Startsida**, välj **Läs igen** och jämför med HA-listan.
+
 **Om samma namn visas två gånger efter avbockning** kan appen visa ett gammalt namn på en rad. Öppna listan på nytt i City Gross och välj **Läs igen**. Panelen visar båda raderna och varnar om en öppen vara också syns som avbockad eller med **Status okänd**. Dessa rader utelämnas vid jämförelse och kopiering.
 
 **Om inga personliga kort syns** kan panelen känna igen en startsida där butiksinformationen följs av Veckans bästa. Den visar då att inga kort syntes i den öppna vyn. Den kan inte avgöra om kontot har rabatter eller om appen lyckades hämta alla uppgifter. En okänd vy ger ett separat läsfel.
@@ -198,7 +200,9 @@ Administrators can open **Personal discounts** on the card over HTTPS or localho
 
 The optional app reader requires the official app on a dedicated Google Play emulator, Python 3.11+, Android SDK Platform Tools and a trusted HTTPS or loopback HA browser on the same computer. Sign in only in the app. Download the latest reader, extract the ZIP and run the command shown in the panel. Check the single running emulator and HA address in the terminal before typing `ja` to confirm. For manual selection, append `--avd NAME` with the correct emulator name. Enter the temporary pairing code in the panel to request a read.
 
-Open a list under **Inköpslistor**, read it and choose **Compare with app discounts**. Keep the tab visible. Tap **Startsida** at the bottom left of the app to see personal cards. **Erbjudanden** shows store promotions. Check that the account and store are unchanged and choose **Read discounts and compare**. This local comparison expires within three minutes of the list read. To use an HA list instead, read the cards first and select a list in HA.
+Open a list under **Inköpslistor**, read it and choose **Compare with app discounts**. Keep the tab visible. Tap **Startsida** at the bottom left of the app to see personal cards. **Erbjudanden** shows store promotions. Check that the account and store are unchanged and choose **Read discounts and compare**. This local comparison expires within three minutes of the list read.
+
+If you see the create-list prompt, open a list with items before reading again. To use a list you already have in HA, read the cards on **Startsida** and choose the HA list. You do not need to create a list in the app.
 
 Copying items is separate. Preview sends selected names, amounts and units to HA. Confirm separately to save a copy to the selected store's local list. Disconnect after use. No account sync, changes to the app list or redemption are supported. Positive personal discount cards have only been tested with synthetic examples. See [verification limits](DESIGN.md).
 
