@@ -36,15 +36,46 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(
             [o.get("row_cost") for o in two["offers"]],
             [
-                {"total": 29.90, "deposit": 0, "regular": 0, "best": True},
+                {
+                    "total": 29.90,
+                    "deposit": 0,
+                    "regular": 0,
+                    "best": True,
+                    "public_total": 34,
+                },
                 {"total": 34, "deposit": 0, "regular": 0, "best": False},
                 None,
             ],
         )
         self.assertTrue(two["offers"][0]["member"])
         self.assertFalse(one["offers"][0]["row_cost"]["best"])
+        self.assertNotIn("public_total", one["offers"][0]["row_cost"])
         self.assertNotIn("row_cost", one["offers"][1])
         self.assertTrue(all("row_cost" not in o for o in unknown["offers"] + catalog))
+
+    def test_member_comparison_requires_a_lower_price_for_that_product(self):
+        tea = {
+            "id": "a:public",
+            "name": "Te",
+            "member": False,
+            "pricing": {"unit": "st", "quantity": 1, "total": 25},
+        }
+        member = {**tea, "id": "a:member", "member": True}
+        other = {**tea, "id": "b:public"}
+        for catalog in (
+            [member, tea],
+            [member, other],
+            [member, {**member, "id": "a:other"}],
+            [member, {**tea, "pricing": {**tea["pricing"], "total": 20}}],
+        ):
+            offers = match_items(["2 st te"], catalog)[0]["offers"]
+            self.assertTrue(all("public_total" not in o["row_cost"] for o in offers))
+        cheaper = {**member, "pricing": {**tea["pricing"], "total": 18}}
+        options = [other, member, cheaper, tea]
+        result = match_items(["2 st te"], options)[0]["offers"]
+        self.assertEqual(
+            [o["row_cost"].get("public_total") for o in result], [None, 50, None, None]
+        )
 
     def test_exact_count_buys_whole_bundles_then_regular_units_and_pays_all_deposits(
         self,

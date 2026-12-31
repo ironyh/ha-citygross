@@ -194,7 +194,7 @@ test("the card shows a conditional total for the requested amount and explains t
   await page.evaluate(() => {
     const dough = {name:"Pizzadeg med surdeg",subtitle:"350G",price:"14,95 kr/st",member:true,
       pricing:{unit:"st",quantity:1,total:14.95},fit:{pack:"exact",quantity:"enough",requested:2},
-      row_cost:{total:29.90,deposit:0,regular:0,best:true}};
+      row_cost:{total:29.90,deposit:0,regular:0,best:true,public_total:34}};
     answer.matches = [{item:"2 st pizzadeg 350 g",offers:[dough, {...dough,member:false,
       pricing:{unit:"st",quantity:2,total:34},price:"2 för 34 kr",
       row_cost:{total:34,deposit:0,regular:0,best:false}}]}];
@@ -205,11 +205,14 @@ test("the card shows a conditional total for the requested amount and explains t
   await summary.getByText("för 2 st", {exact:true}).waitFor();
   await summary.getByText("PRIO", {exact:true}).waitFor();
   await summary.getByText("Lägst för samma vara", {exact:true}).waitFor();
+  await summary.getByText("Utan PRIO 34 kr", {exact:true}).waitFor();
   await summary.press("Enter");
   const alternatives = page.locator("article");
   await alternatives.first().getByText("14,95 kr/st", {exact:true}).waitFor();
+  await alternatives.first().getByText("4,10 kr lägre med PRIO för 2 st", {exact:true}).waitFor();
   await alternatives.last().getByText("34 kr", {exact:true}).waitFor();
   await alternatives.last().getByText("2 för 34 kr", {exact:true}).waitFor();
+  assert.equal(await alternatives.last().getByText(/lägre med PRIO/).count(), 0);
   assert.equal(await alternatives.last().getByText("PRIO", {exact:true}).count(), 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.evaluate(() => {

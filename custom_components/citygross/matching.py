@@ -195,11 +195,15 @@ def _rank_prices(offers: list[dict]) -> list[dict]:
             group.sort(key=lambda o: (o["row_cost"]["total"], bool(o.get("member"))))
             first, second = group[0]["row_cost"], group[1]["row_cost"]
             first["best"] = room >= 2 and first["total"] < second["total"]
-            # Keep the cheapest non-member option visible even at the cutoff.
-            if all(o.get("member") for o in group[:room]):
+            # Only compare actual, visible alternatives for this product and
+            # amount. The ordinary unit price is not a competing promotion.
+            if group[0].get("member"):
                 for i, option in enumerate(group):
-                    if not option.get("member"):
-                        group.insert(room - 1, group.pop(i))
+                    if option.get("member") is False:
+                        if first["best"]:
+                            first["public_total"] = option["row_cost"]["total"]
+                        if i >= room:
+                            group.insert(room - 1, group.pop(i))
                         break
         result.extend(group[:room])
         if len(result) == 5:

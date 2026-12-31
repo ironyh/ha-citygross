@@ -13,6 +13,7 @@ const copy = {
     none: "Inga förslag för de öppna varorna.", unmatched: "Ingen träff",
     check: "Beräknade webbpriser. Kontrollera sort, pris och villkor i butiken.",
     best: "Lägst för samma vara", for: "för", regular: "till ordinarie pris",
+    public: "Utan PRIO", difference: "lägre med PRIO för",
     includes: "Varav", depositTotal: "i pant",
     open: "Öppna listan", leaflet: "Reklamblad", more: "alternativ", personal: "Personliga rabatter",
     save: "Spara", per: "per", on: "på", pieces: "st", requires: "Kräver", other: "Annan förpackning",
@@ -32,6 +33,7 @@ const copy = {
     none: "No suggestions for your open items.", unmatched: "No match",
     check: "Estimated web prices. Check the variety, price and terms in store.",
     best: "Lowest for this product", for: "for", regular: "at regular price",
+    public: "Without PRIO", difference: "less with PRIO for",
     includes: "Includes", depositTotal: "deposit",
     open: "Open list", leaflet: "Leaflet", more: "more", personal: "Personal discounts",
     save: "Save", per: "per", on: "on", pieces: "pcs", requires: "Requires", other: "Different pack size",
@@ -141,6 +143,8 @@ function badges(offer, t) {
   if (fit?.pack === "different") add(t.other, "warn");
   if (fit?.quantity === "short" || (p?.quantity > 1 && fit?.quantity !== "enough")) {
     add(t.requires + " " + p.quantity + " " + t.pieces, "warn");
+  } else if (offer.row_cost?.public_total) {
+    add(t.public + " " + kr(offer.row_cost.public_total, t), "badge");
   } else if (p?.saving > 0 && p.ordinary > 0 && fit?.quantity === "enough" &&
       (fit.pack === "exact" || p.unit === "kg")) {
     // One complete bundle (or a kilogram), never a total for the whole row.
@@ -172,6 +176,10 @@ function detail(offer, t, index) {
   const p = offer.pricing;
   const cost = offer.row_cost;
   if (cost) article.append(node("strong", offer.price));
+  if (cost?.public_total) {
+    const difference = Math.round((cost.public_total - cost.total) * 100) / 100;
+    article.append(node("small", [kr(difference, t), t.difference, amount(offer.fit.requested, p.unit, t)].join(" ")));
+  }
   const prices = [];
   if (p?.ordinary) prices.push(t.ordinary + " " + kr(p.ordinary, t) + "/" + unit(p.unit, t));
   if (p?.comparison) prices.push(t.compare + " " + kr(p.comparison, t) + "/" + unit(p.comparison_unit, t));
