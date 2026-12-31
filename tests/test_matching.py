@@ -159,6 +159,13 @@ class MatchingTests(unittest.TestCase):
             [o["row_cost"]["best"] for o in row["offers"]],
             [True, False, False, False, False],
         )
+        # With one place left, retain the cheaper offer. A single visible
+        # price cannot substantiate the comparison label or a public total.
+        last = match_items(["2 st te"], [*unrelated, tea, member])[0]["offers"][-1]
+        self.assertEqual(last["id"], "a:member")
+        self.assertEqual(last["row_cost"]["total"], 40)
+        self.assertFalse(last["row_cost"]["best"])
+        self.assertNotIn("public_total", last["row_cost"])
 
     def test_never_price_a_partial_quantity_from_ambiguous_numbers(self):
         catalog = [
@@ -176,11 +183,25 @@ class MatchingTests(unittest.TestCase):
             "2,5×500 g kaffe",
             "2 st kaffe 500g + 250g",
             "kaffe 0,001g",
+            ",5 kg kaffe",
+            ".5 kg kaffe",
+            "kaffe ,5kg",
+            "2 x .5 kg kaffe",
         ):
             with self.subTest(item=item):
                 row = match_items([item], catalog)[0]
                 self.assertTrue(row["offers"])
                 self.assertTrue(all("row_cost" not in o for o in row["offers"]))
+
+    def test_incomplete_decimal_in_pack_label_never_confirms_a_larger_pack(self):
+        tea = {
+            "name": "Te",
+            "subtitle": ",5 kg",
+            "pricing": {"unit": "st", "quantity": 1, "total": 70},
+        }
+        row = match_items(["2 st te 5 kg"], [tea])[0]["offers"][0]
+        self.assertEqual(row["fit"]["pack"], "unknown")
+        self.assertNotIn("row_cost", row)
 
     def test_imported_recipe_units_are_not_package_counts(self):
         for item, name in (

@@ -32,6 +32,8 @@ _PIECES = r"(?:st|styck|stycken|pkt|paket|förp|förpackning(?:ar)?|fp)"
 _COUNT = re.compile(_START + rf"(\d{{1,6}})\s*(?:{_PIECES}(?:\s*x)?\b|x\b|[×*])")
 _LEADING_COUNT = re.compile(r"^\s*(\d{1,6})\s+(?=[^\W\d_])")
 _APPROXIMATE = re.compile(r"\b(?:ca\.?|cirka)\s*(?=\d)")
+# Without a leading zero, ".5 kg" and ",5 kg" must not become five kilos.
+_INCOMPLETE_DECIMAL = re.compile(r"(?<!\d)[.,]\d")
 _RANGE = re.compile(r"\d\s*[-–/]\s*\d")
 _SIGNED = re.compile(r"[+−-]\s*\d")
 _UNPARSED = re.compile(r"\b\d+\b")
@@ -52,7 +54,11 @@ def _words(text: str) -> set[str]:
 
 def _size(text: str) -> _Size | None:
     """Compare one explicit package size, keeping mass and volume distinct."""
-    if _APPROXIMATE.search(text) or _RANGE.search(text):
+    if (
+        _APPROXIMATE.search(text)
+        or _RANGE.search(text)
+        or _INCOMPLETE_DECIMAL.search(text)
+    ):
         return None
     sizes = {("pack", Decimal(n)) for n in _PACK.findall(text)}
     for value, unit in _MEASURE.findall(text):
@@ -69,6 +75,7 @@ def _request(text: str) -> tuple[_Size | None, int | None]:
     """Keep package size and purchase count separate in a shopping list row."""
     if (
         _APPROXIMATE.search(text)
+        or _INCOMPLETE_DECIMAL.search(text)
         or _RANGE.search(text)
         or _RECIPE.search(text)
         or _SIGNED.search(text)
@@ -197,7 +204,7 @@ def _rank_prices(offers: list[dict]) -> list[dict]:
             first["best"] = room >= 2 and first["total"] < second["total"]
             # Only compare actual, visible alternatives for this product and
             # amount. The ordinary unit price is not a competing promotion.
-            if group[0].get("member"):
+            if room >= 2 and group[0].get("member"):
                 for i, option in enumerate(group):
                     if option.get("member") is False:
                         if first["best"]:
