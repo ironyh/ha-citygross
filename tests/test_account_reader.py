@@ -82,6 +82,35 @@ def home(*content):
     )
 
 
+def overview(*extra, message="Här kan du skapa inköpslistor i testbutiken."):
+    """Only the create-list prompt occupies the visible Play overview."""
+    return tree(
+        node("Inköpslistor"),
+        node(
+            "",
+            node(
+                "",
+                node("", node(message), node("", role="ViewGroup"), role="ViewGroup"),
+                *extra,
+                role="ViewGroup",
+            ),
+            role="ScrollView",
+        ),
+        node(
+            "",
+            node("Skapa inköpslista"),
+            role="ViewGroup",
+            clickable="true",
+            **{"content-desc": "Skapa inköpslista"},
+        ),
+        node("Startsida"),
+        node("Erbjudanden"),
+        node("Inköpslistor"),
+        node("Butiker"),
+        node("Mina sidor"),
+    )
+
+
 def product(name):
     return node(
         "", node(name), node("1"), node("st"), role="FrameLayout", clickable="true"
@@ -185,6 +214,28 @@ class VisibleAppTests(unittest.TestCase):
             self.read(home(node("Personliga rabatter"), coupon())),
             self.read(prio(coupon())),
         )
+
+    def test_create_prompt_on_overview_sends_no_list_text_or_account_count(self):
+        source = overview()
+        self.assertEqual(self.read(source), {"state": "list_overview"})
+        for invalid in (
+            source.replace(b"Mina sidor", b"Another tab"),
+            source.replace("Inköpslistor".encode(), b"Other title", 1),
+            source.replace("Skapa inköpslista".encode(), b"Other action"),
+            source.replace(b'clickable="true"', b'clickable="false"'),
+            source.replace(b'TextView"', b'EditText"', 1),
+            overview(message="Min egen inköpslista"),
+            overview(node("Extra synlig lista")),
+            overview(node("Logga in")),
+            overview(node("Laddar")),
+            overview(node("Personliga rabatter")),
+            overview(node("", role="ScrollView")),
+        ):
+            with (
+                self.subTest(invalid=invalid[:24]),
+                self.assertRaises(reader.Unavailable),
+            ):
+                self.read(invalid)
 
     def test_home_card_with_image_and_separate_footer_at_expiry(self):
         # Model the information column and image above the code footer.

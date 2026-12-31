@@ -539,6 +539,13 @@ test("manual City Gross panel reads never persist credentials or stale results",
   await absent("Fel lista");
   await read(list);
   await startApp();
+  response = {state: "list_overview"};
+  await readCards.click();
+  await page.getByText(/Visa appens personliga rabatter/).waitFor();
+  await page.getByText(/Jämförelsen är rensad. Börja om med applistan/).waitFor();
+  await absent(list.title);
+  await read(list);
+  await startApp();
   response = { state: "no_visible_offers" };
   await readCards.click();
   await page.getByText(/Kontot kan ändå ha rabatter/).waitFor();
@@ -621,6 +628,13 @@ test("manual City Gross panel reads never persist credentials or stale results",
   await visible(card.title);
   await visible(card.description);
   await absent(list.title);
+  await read({ state: "list_overview" });
+  await visible("Inköpslistor");
+  await page.getByText(/Inga listor syns i den öppna vyn/).waitFor();
+  await page.getByText(/Använder du bara en HA-lista/).waitFor();
+  assert.equal(await panel.locator("select, article, [role=alert], .copy").count(), 0);
+  await absent(card.title);
+  await absent("0 listor");
   await read({ state: "no_visible_offers" });
   await page.getByText(/Kontot kan ändå ha rabatter/).waitFor();
   await page.getByText(/Välj sedan Läs igen/).waitFor();
@@ -702,6 +716,8 @@ test("manual City Gross panel reads never persist credentials or stale results",
     { ...list, title: "Test\u202e123" },
     { ...offers, offers: [] },
     { state: "no_visible_offers", count: 0 },
+    { state: "list_overview", count: 0 },
+    { state: "list_overview", title: "Hidden title" },
     { ...offers, offers: Array(31).fill(card) },
     { ...offers, offers: [{ ...card, expires: "2026-12-26" }] },
     { ...offers, offers: [{ ...card, expires: "2027-02-29" }] },

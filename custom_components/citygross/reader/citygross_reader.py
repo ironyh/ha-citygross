@@ -95,19 +95,30 @@ def _list_label(node: ET.Element) -> str:
     return label
 
 
-def _store_header(root: ET.Element, heading: str) -> bool:
-    """Require the store and following section together on the home screen."""
-    nav = {"Startsida", "Erbjudanden", "Inköpslistor", "Butiker", "Mina sidor"}
+_TABS = {"Startsida", "Erbjudanden", "Inköpslistor", "Butiker", "Mina sidor"}
+
+
+def _tab_content(root: ET.Element) -> ET.Element | None:
+    """Return the single visible scroll container on a main tab."""
+    nav = _TABS.copy()
     scrolls = []
     for node in root.iter("node"):
         nav.discard(_label(node))
         if node.get("class") == "android.widget.ScrollView":
             scrolls.append(node)
     if nav or len(scrolls) != 1 or len(scrolls[0]) != 1:
+        return None
+    return scrolls[0][0]
+
+
+def _store_header(root: ET.Element, heading: str) -> bool:
+    """Require the store and following section together on the home screen."""
+    content = _tab_content(root)
+    if content is None:
         return False
     fields = [
         _label(n)
-        for n in scrolls[0][0]
+        for n in content
         if n.get("class") == "android.widget.TextView" and _label(n)
     ]
     return (
@@ -116,6 +127,36 @@ def _store_header(root: ET.Element, heading: str) -> bool:
         and any(s in fields[2].casefold() for s in ("öppet", "stängt"))
         and fields[4] == heading
     )
+
+
+def _list_overview(root: ET.Element) -> bool:
+    """Recognize the create-list prompt, never infer an account list count."""
+    content = _tab_content(root)
+    if content is None or len(content) != 1 or len(content[0]) != 2:
+        return False
+    prompt, decoration = content[0]
+    if (
+        prompt.get("class") != "android.widget.TextView"
+        or len(prompt)
+        or not _label(prompt).casefold().startswith("här kan du skapa inköpslistor ")
+        or len(decoration)
+        or _label(decoration)
+        or any(n.get("clickable") == "true" for n in content.iter())
+    ):
+        return False
+    heading_count = 0
+    create = False
+    for node in root.iter("node"):
+        if node is prompt:
+            continue
+        label = _label(node)
+        if label == "Inköpslistor" and node.get("class") == "android.widget.TextView":
+            heading_count += 1
+        if label == "Skapa inköpslista" and node.get("clickable") == "true":
+            create = True
+        if label and label not in _TABS and label != "Skapa inköpslista":
+            return False
+    return heading_count == 2 and create
 
 
 def _coupons(root: ET.Element, today: date) -> dict:
@@ -270,6 +311,10 @@ def read_view(xml: bytes, today: date) -> dict:
         return {"state": "no_visible_offers"}
     if product and not prio and not personal and not welcome:
         return _list(root)
+    if not (prio or personal or product or welcome or card_fragment) and _list_overview(
+        root
+    ):
+        return {"state": "list_overview"}
     raise Unavailable
 
 
