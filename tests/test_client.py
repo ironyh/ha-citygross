@@ -6,6 +6,7 @@ from datetime import datetime
 from unittest.mock import patch
 
 from custom_components.citygross import client
+from custom_components.citygross.matching import match_items
 
 
 class Reply:
@@ -343,6 +344,18 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
         # A rounded per-item figure can differ by up to half an öre per item.
         self.assertEqual([o["pricing"]["saving"] for o in data["offers"]], [25, None])
+        options = match_items(["3 st Testdryck"], data["offers"])[0]["offers"]
+        self.assertEqual(options[0]["row_cost"]["total"], 59)
+        self.assertNotIn("row_cost", options[1])
+
+    async def test_unpriced_deposit_cannot_be_treated_as_free_when_estimating(self):
+        for value in ("unknown", -1, 0.001, None):
+            with self.subTest(value=value):
+                item = product()
+                item["returnablePackageDepositInformation"]["salesPrice"] = value
+                data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
+                (offer,) = match_items(["5 st Testdryck"], data["offers"])[0]["offers"]
+                self.assertNotIn("row_cost", offer)
 
     async def test_explicit_web_only_label_on_additional_product_image(self):
         item = product()

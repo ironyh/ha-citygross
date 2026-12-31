@@ -2,7 +2,8 @@
 
 import re
 import unicodedata
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from math import ulp
 
 _WORD = re.compile(r"[^\W\d_]+")
 # Allow a comma after a name without starting inside a decimal number.
@@ -32,6 +33,8 @@ _COUNT = re.compile(_START + rf"(\d{{1,6}})\s*(?:{_PIECES}(?:\s*x)?\b|x\b|[×*])
 _LEADING_COUNT = re.compile(r"^\s*(\d{1,6})\s+(?=[^\W\d_])")
 _APPROXIMATE = re.compile(r"\b(?:ca\.?|cirka)\s*(?=\d)")
 _RANGE = re.compile(r"\d\s*[-–/]\s*\d")
+_SIGNED = re.compile(r"[+−-]\s*\d")
+_UNPARSED = re.compile(r"\b\d+\b")
 _PACK = re.compile(_START + r"(\d{1,4})\s*-?\s*(?:p|pack)\b")
 _MULTIPACK = re.compile(rf"\d\s*(?:{_PIECES}\s*)?[x×*]\s*\d")
 _PACK_ORDER = {"exact": 0, "unknown": 1, "different": 2}
@@ -64,21 +67,27 @@ def _size(text: str) -> _Size | None:
 
 def _request(text: str) -> tuple[_Size | None, int | None]:
     """Keep package size and purchase count separate in a shopping list row."""
-    if _APPROXIMATE.search(text) or _RANGE.search(text) or _RECIPE.search(text):
+    if (
+        _APPROXIMATE.search(text)
+        or _RANGE.search(text)
+        or _RECIPE.search(text)
+        or _SIGNED.search(text)
+        or len(_MEASURE.findall(text)) > 1
+    ):
         return None, None
     clean = _MEASURE.sub(" ", _PERCENT.sub(" ", _PACK.sub(" ", text)))
     counts = _COUNT.findall(clean)
-    counts.extend(_LEADING_COUNT.findall(_COUNT.sub(" ", clean)))
+    remaining = _COUNT.sub(" ", clean)
+    counts.extend(_LEADING_COUNT.findall(remaining))
+    # Do not silently drop part of an amount such as "kaffe 2 500 st".
+    if _UNPARSED.search(_LEADING_COUNT.sub(" ", remaining)):
+        return None, None
     if not counts:
         return _size(text), None
     # In "1 st kaffe 2x250 g", 250 g describes one part of a multipack.
     # It establishes neither a single package size nor a total weight.
     count = int(counts[0])
-    if (
-        not count
-        or len(counts) > 1
-        or (_MULTIPACK.search(text) and len(_MEASURE.findall(text)) > 1)
-    ):
+    if not count or len(counts) > 1:
         return None, None
     return _size(text), count
 
@@ -122,6 +131,82 @@ def _partial_purchase(fit: dict, pricing: dict) -> bool:
     return limit is not None and requested > limit * quantity
 
 
+def _row_cost(fit: dict, pricing: dict, specified_size: bool) -> dict | None:
+    """Estimate a full row only when the requested amount can be priced."""
+    if (
+        fit["quantity"] != "enough"
+        or not pricing.get("total")
+        or pricing.get("uncertain")
+    ):
+        return None
+    requested = Decimal(str(fit["requested"]))
+    if pricing["unit"] == "st":
+        if specified_size and fit["pack"] != "exact":
+            return None
+        bundles = requested // pricing["quantity"]
+    elif (
+        pricing["unit"] == "kg"
+        and pricing["quantity"] == 1
+        and not pricing.get("deposit")
+    ):
+        # A kilogram price scales to the requested weight, even below one kg.
+        bundles = requested
+    else:
+        return None
+    if limit := pricing.get("limit"):
+        bundles = min(bundles, limit)
+    regular = requested - bundles * pricing["quantity"]
+    if regular and not pricing.get("ordinary"):
+        return None
+    deposit = Decimal(str(pricing.get("deposit") or 0)) * requested
+    total = Decimal(str(pricing["total"])) * bundles + deposit
+    if regular:
+        total += Decimal(str(pricing["ordinary"])) * regular
+    # A non-zero estimate must be representable to the nearest öre.
+    if total < Decimal("0.005") or ulp(float(total)) > 0.01:
+        return None
+    total = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return {
+        "total": float(total),
+        "deposit": float(deposit),
+        "regular": float(regular),
+        "best": False,
+    }
+
+
+def _rank_prices(offers: list[dict]) -> list[dict]:
+    """Compare only prices for the same product, keeping relevance between products."""
+    groups: dict[int | tuple[str, str, str], list[dict]] = {}
+    for i, offer in enumerate(offers):
+        key: int | tuple[str, str, str] = i
+        if "row_cost" in offer:
+            product, sep, _ = (offer.get("id") or "").partition(":")
+            unit = offer["pricing"]["unit"]
+            if sep and product:
+                key = ("id", product, unit)
+            elif gtin := offer.get("gtin"):
+                key = ("gtin", gtin, unit)
+        groups.setdefault(key, []).append(offer)
+
+    result: list[dict] = []
+    for group in groups.values():
+        room = 5 - len(result)
+        if len(group) > 1:
+            group.sort(key=lambda o: (o["row_cost"]["total"], bool(o.get("member"))))
+            first, second = group[0]["row_cost"], group[1]["row_cost"]
+            first["best"] = room >= 2 and first["total"] < second["total"]
+            # Keep the cheapest non-member option visible even at the cutoff.
+            if all(o.get("member") for o in group[:room]):
+                for i, option in enumerate(group):
+                    if not option.get("member"):
+                        group.insert(room - 1, group.pop(i))
+                        break
+        result.extend(group[:room])
+        if len(result) == 5:
+            break
+    return result
+
+
 def match_items(items: list[str], offers: list[dict]) -> list[dict]:
     """Keep row order and suggest up to five offers per row, best names first."""
     catalog = []
@@ -160,6 +245,7 @@ def match_items(items: list[str], offers: list[dict]) -> list[dict]:
         text = _normalize(item)
         words, percentages = _words(text), _percentages(text)
         wanted, count = _request(text)
+        specified_size = bool(_MEASURE.search(text) or _PACK.search(text))
         candidates = []
         for offer, name, searchable, variants, size, category, confirmed in catalog:
             if not words or not words <= searchable or not percentages <= variants:
@@ -184,11 +270,15 @@ def match_items(items: list[str], offers: list[dict]) -> list[dict]:
                 bool(offer.get("member")),
             )
             suggestion = {**offer, "fit": fit} if pricing else offer
+            if cost := _row_cost(fit, pricing, specified_size):
+                suggestion["row_cost"] = cost
             candidates.append((rank, suggestion, direct))
         candidates.sort(key=lambda pair: pair[0])
         # Only narrow the results when the best package also has a direct
         # category match. Keep unknown categories, omit incidental flavours.
         if candidates and candidates[0][2]:
             candidates = [c for c in candidates if c[2] is not False]
-        results.append({"item": item, "offers": [o for _, o, _ in candidates[:5]]})
+        results.append(
+            {"item": item, "offers": _rank_prices([o for _, o, _ in candidates])}
+        )
     return results
