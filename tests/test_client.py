@@ -349,13 +349,29 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("row_cost", options[1])
 
     async def test_unpriced_deposit_cannot_be_treated_as_free_when_estimating(self):
-        for value in ("unknown", -1, 0.001, None):
+        for value in ("unknown", -1, 0.001, None, False):
             with self.subTest(value=value):
                 item = product()
                 item["returnablePackageDepositInformation"]["salesPrice"] = value
                 data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
                 (offer,) = match_items(["5 st Testdryck"], data["offers"])[0]["offers"]
                 self.assertNotIn("row_cost", offer)
+                self.assertTrue(offer["pricing"]["uncertain"])
+                self.assertIn("+ pant", offer["price"])
+
+    async def test_empty_deposit_record_differs_from_no_deposit(self):
+        for info in (None, {}, {"salesPrice": 0}):
+            with self.subTest(info=info):
+                item = product()
+                item["returnablePackageDepositInformation"] = info
+                data = await client.fetch_offers(Session(page(item), Reply([])), "3208")
+                (offer,) = match_items(["5 st Testdryck"], data["offers"])[0]["offers"]
+                if info == {}:
+                    self.assertNotIn("row_cost", offer)
+                    self.assertIn("+ pant", offer["price"])
+                else:
+                    self.assertEqual(offer["row_cost"]["total"], 59)
+                    self.assertNotIn("+ pant", offer["price"])
 
     async def test_explicit_web_only_label_on_additional_product_image(self):
         item = product()

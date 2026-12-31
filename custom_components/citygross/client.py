@@ -170,7 +170,13 @@ def _product_offers(item: dict, now: datetime) -> list[dict]:
     )
     deposit_info = item.get("returnablePackageDepositInformation")
     # Distinguish no deposit from an indicated deposit with a missing amount.
-    deposit = deposit_info.get("salesPrice") if deposit_info else 0
+    deposit: object = 0
+    if deposit_info is not None:
+        deposit = (
+            deposit_info.get("salesPrice") if isinstance(deposit_info, dict) else None
+        )
+        if type(deposit) not in (int, float):
+            deposit = None  # In particular, False is not the price zero.
     category = item.get("category")
     result = []
     prices = item["productStoreDetails"]["prices"]
@@ -218,7 +224,7 @@ def _product_offers(item: dict, now: datetime) -> list[dict]:
                 "brand": (item.get("brand") or "").strip(),
                 "category": category.strip() if isinstance(category, str) else "",
                 "subtitle": (item.get("subtitle") or "").strip(),
-                "price": price + (" + pant" if deposit else ""),
+                "price": price + (" + pant" if deposit != 0 else ""),
                 "pricing": _pricing(prices, promo, unit, deposit),
                 "member": promo["membersOnly"],
                 "valid_from": start.date().isoformat(),
